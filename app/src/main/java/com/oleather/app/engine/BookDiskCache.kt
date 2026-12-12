@@ -6,7 +6,7 @@ import java.io.File
 import java.security.MessageDigest
 internal object BookDiskCache {
   private fun fileFor(ctx: Context, book: BookEntity): File {
-    val dig = MessageDigest.getInstance("SHA-256").digest((book.uri + "|v30|" + book.format).toByteArray())
+    val dig = MessageDigest.getInstance("SHA-256").digest((book.uri + "|v33|" + book.format).toByteArray())
     val hex = dig.joinToString("") { "%02x".format(it) }
     val dir = File(ctx.cacheDir, "book_index").apply { mkdirs() }
     return File(dir, "$hex.json")
