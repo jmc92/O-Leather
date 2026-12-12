@@ -1,0 +1,1 @@
+Initial public release of O-Leather (GPL-3.0) with stitched leather UI, PDF reflow, offline dictionary, TTS, and optional Project Gutenberg / Internet Archive search.
