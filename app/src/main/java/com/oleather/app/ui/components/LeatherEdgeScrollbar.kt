@@ -1,0 +1,37 @@
+package com.oleather.app.ui.components
+import android.os.SystemClock
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.*
+import com.oleather.app.ui.theme.*
+import kotlin.math.abs
+@Composable fun LeatherEdgeScrollbar(currentPage: Int, totalPages: Int, onSelectPage: (Int) -> Unit, modifier: Modifier = Modifier, bigUi: Boolean = false, leftHand: Boolean = false) {
+  if (totalPages <= 1) return
+  var grabbed by remember { mutableStateOf(false) }; var trackPx by remember { mutableFloatStateOf(1f) }; var dragFrac by remember { mutableFloatStateOf(0f) }
+  val mul = if (bigUi) 1.45f else 1f; val w by animateDpAsState((if (grabbed) 29f else 14.5f).dp * mul, label = "sbw"); val h by animateDpAsState((if (grabbed) 104f else 52f).dp * mul, label = "sbh")
+  val liveFrac = (currentPage.toFloat() / (totalPages - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+  val latestFrac by rememberUpdatedState(liveFrac); val latestOnSelect by rememberUpdatedState(onSelectPage)
+  Box(modifier.fillMaxHeight().width(72.dp).onSizeChanged { trackPx = (it.height - (if (bigUi) 138 else 106)).coerceAtLeast(1).toFloat() }.pointerInput(totalPages, trackPx) {
+    val halfThumb = (if (bigUi) 34.dp else 26.dp).toPx(); val hitSlop = 88.dp.toPx()
+    awaitEachGesture {
+      val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial); val thumbCenter = latestFrac * trackPx + halfThumb
+      if (abs(down.position.y - thumbCenter) > hitSlop) return@awaitEachGesture
+      var locked = false; var curF = latestFrac; var lastEmit = 0L
+      while (true) {
+        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+        if (!ch.pressed) { if (locked) latestOnSelect((curF * (totalPages - 1)).toInt().coerceIn(0, totalPages - 1)); grabbed = false; break }
+        val dy = ch.position.y - ch.previousPosition.y
+        if (!locked) { val totX = abs(ch.position.x - down.position.x); val totY = abs(ch.position.y - down.position.y); if (totX > 10f && totX >= totY) { grabbed = false; break }; if (totY > 5f && totY >= totX * 0.85f) { locked = true; grabbed = true; dragFrac = curF } }
+        if (locked) { ev.changes.forEach { it.consume() }; curF = (curF + dy / trackPx).coerceIn(0f, 1f); dragFrac = curF; val now = SystemClock.uptimeMillis(); if (now - lastEmit >= 35L) { lastEmit = now; latestOnSelect((curF * (totalPages - 1)).toInt().coerceIn(0, totalPages - 1)) } }
+      }
+    }
+  }) {
+    val frac = if (grabbed) dragFrac else liveFrac
+    Box(Modifier.offset { IntOffset(if (leftHand) (72.dp.roundToPx() - w.roundToPx() - 6) else 6, (frac * trackPx).toInt()) }.size(w, h).stitchedBox(LeatherColors.LeatherDark, 8.dp))
+  }
+}

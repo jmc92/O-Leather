@@ -1,0 +1,10 @@
+O-Leather is an independent, open-source e-book and comic reader for Android.
+
+Features:
+- Reads PDF, EPUB, CBZ, CB7, FB2, DOCX, ODT, TXT, MD, HTML, MOBI, AZW3, and RTF locally
+- Standard and Advanced PDF Reflow with automatic illustration extraction
+- Customizable Radial Quick Fan, Left/Right Hand UI, and Big UI mode
+- Offline dictionary, custom highlight colors, notes, and in-book search
+- Built-in Text-to-Speech (TTS) with background playback and Musician auto-scroll mode
+- Optional Public Domain search via Project Gutenberg and the Internet Archive
+- Zero telemetry, zero analytics, and 100% offline unless you run a Public Domain search

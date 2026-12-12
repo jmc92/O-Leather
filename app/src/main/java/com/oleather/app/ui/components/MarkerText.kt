@@ -1,0 +1,96 @@
+package com.oleather.app.ui.components
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.input.pointer.pointerInput
+import com.oleather.app.ui.theme.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.TextUnit
+import com.oleather.app.data.AnnotationEntity
+import com.oleather.app.engine.RichSpan
+@Composable fun MarkerText(text: String, annotations: List<AnnotationEntity>, color: Color, fontSize: TextUnit, lineHeight: TextUnit, fontWeight: FontWeight, fontFamily: FontFamily, textAlign: TextAlign, modifier: Modifier = Modifier, searchQuery: String = "", richSpans: List<RichSpan> = emptyList(), allSelected: Boolean = false, outline: Boolean = false, spokenText: String = "", letterSpacing: TextUnit = TextUnit.Unspecified) {
+  val q = searchQuery.trim()
+  if (annotations.isEmpty() && q.isEmpty() && richSpans.isEmpty() && !allSelected && spokenText.isBlank()) { Text(text, color = color, fontSize = fontSize, lineHeight = lineHeight, letterSpacing = letterSpacing, fontWeight = fontWeight, fontFamily = fontFamily, textAlign = textAlign, modifier = modifier); return }
+  val styled = buildAnnotatedString {
+    append(text); if (letterSpacing != TextUnit.Unspecified && text.isNotEmpty()) addStyle(SpanStyle(letterSpacing = letterSpacing), 0, text.length); if (allSelected && text.isNotEmpty()) addStyle(SpanStyle(background = Color(0xFF4A78B8).copy(alpha = 0.35f)), 0, text.length)
+    for (rs in richSpans) {
+      val s = rs.start.coerceIn(0, text.length); val e = rs.end.coerceIn(0, text.length); if (e <= s) continue
+      addStyle(SpanStyle(fontWeight = if (rs.bold) FontWeight.Bold else null, fontStyle = if (rs.italic) FontStyle.Italic else null, textDecoration = if (rs.underline) TextDecoration.Underline else null, fontFamily = if (rs.code) FontFamily.Monospace else null, background = if (rs.code) color.copy(alpha = 0.10f) else Color.Unspecified), s, e)
+    }
+    for (ann in annotations) {
+      val k = ann.selectedText.trim(); if (k.length < 2) continue
+      var from = 0
+      while (from < text.length) {
+        val idx = text.indexOf(k, from, ignoreCase = true); if (idx < 0) break
+        addStyle(SpanStyle(background = Color(ann.colorArgb).copy(alpha = 0.45f)), idx, idx + k.length)
+        from = idx + k.length
+      }
+    }
+    if (q.isNotEmpty()) {
+      var from = 0
+      while (from < text.length) {
+        val idx = text.indexOf(q, from, ignoreCase = true); if (idx < 0) break
+        addStyle(SpanStyle(background = Color.White, color = Color(0xFF14110E)), idx, idx + q.length)
+        from = idx + q.length
+      }
+    }
+    val spk = spokenText.trim(); if (spk.length >= 2) { var from = 0; while (from < text.length) { val idx = text.indexOf(spk, from, ignoreCase = true); if (idx < 0) break; addStyle(SpanStyle(background = LeatherColors.GoldTan.copy(alpha = 0.42f)), idx, idx + spk.length); from = idx + spk.length } }
+  }
+  Text(styled, color = color, fontSize = fontSize, lineHeight = lineHeight, letterSpacing = letterSpacing, fontWeight = fontWeight, fontFamily = fontFamily, textAlign = textAlign, modifier = modifier)
+}
+@Composable fun MarkerColorPickerDialog(current: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+  val initHsv = remember(current) { FloatArray(3).also { android.graphics.Color.colorToHSV(current.toInt(), it) } }
+  var hue by remember(current) { mutableFloatStateOf(initHsv[0]) }
+  var tone by remember(current) { mutableFloatStateOf(0.55f) }
+  var sel by remember(current) { mutableLongStateOf(current) }
+  fun recompute(h: Float, t: Float): Long {
+    val sat = when { t < 0.5f -> 1f; t < 0.82f -> (1f - (t - 0.5f) / 0.32f * 0.65f); else -> 0.35f }
+    val valB = if (t < 0.5f) (0.25f + t / 0.5f * 0.75f) else 1f
+    val alp = if (t > 0.80f) (255 - ((t - 0.80f) / 0.20f * 190f).toInt()).coerceIn(60, 255) else 255
+    val rgb = android.graphics.Color.HSVToColor(alp, floatArrayOf(h, sat, valB))
+    return rgb.toLong() and 0xFFFFFFFFL
+  }
+  val colors = listOf(0xFFFFEB3BL, 0xFFA5D6A7L, 0xFF90CAF9L, 0xFFF48FB1L, 0xFFFFCC80L, 0xFFCE93D8L)
+  val rainbow = listOf(Color(0xFFFF1744), Color(0xFFFFEA00), Color(0xFF00E676), Color(0xFF00E5FF), Color(0xFF2979FF), Color(0xFFD500F9), Color(0xFFFF1744))
+  val pureHue = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+  val darkHue = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.22f)))
+  val tintHue = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.35f, 1f)))
+  androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    Column(Modifier.fillMaxWidth().stitchedBox(LeatherColors.LeatherDark, 14.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text("Marker Color", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        colors.forEach { c ->
+          Box(Modifier.size(32.dp).background(Color(c), CircleShape).border(if (sel == c) 2.dp else 1.dp, if (sel == c) Color.White else Color.Black, CircleShape).clickable { sel = c; val hsv = FloatArray(3); android.graphics.Color.colorToHSV(c.toInt(), hsv); hue = hsv[0]; tone = 0.55f })
+        }
+      }
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(44.dp).background(Color(sel), CircleShape).border(2.dp, LeatherColors.GoldTan, CircleShape))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          ColorGradSlider(hue / 360f, rainbow) { f -> hue = (f * 360f).coerceIn(0f, 359.9f); sel = recompute(hue, tone) }
+          ColorGradSlider(tone, listOf(darkHue, pureHue, tintHue, tintHue.copy(alpha = 0.25f))) { f -> tone = f; sel = recompute(hue, tone) }
+        }
+      }
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        StitchedPill("Cancel", false, onDismiss)
+        StitchedPill("Apply", true, { onPick(sel) })
+      }
+    }
+  }
+}
+@Composable private fun ColorGradSlider(frac: Float, stops: List<Color>, onFrac: (Float) -> Unit) {
+  BoxWithConstraints(Modifier.fillMaxWidth().height(22.dp).pointerInput(Unit) { detectHorizontalDragGestures(onDragStart = { o -> onFrac((o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) }) { ch, _ -> ch.consume(); onFrac((ch.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) } }.pointerInput(Unit) { detectTapGestures { o -> onFrac((o.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) } }, contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.fillMaxWidth().height(12.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(stops), CircleShape).border(1.dp, LeatherColors.StitchCream.copy(alpha = 0.7f), CircleShape))
+    val xOff = ((maxWidth - 20.dp) * frac.coerceIn(0f, 1f))
+    Box(Modifier.offset(x = xOff).size(20.dp).background(LeatherColors.LeatherDark, CircleShape).border(2.dp, LeatherColors.GoldTan, CircleShape))
+  }
+}

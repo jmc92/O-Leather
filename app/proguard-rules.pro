@@ -1,0 +1,10 @@
+-keep class com.tom_roush.pdfbox.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class * { *; }
+-keepclassmembers class * { @androidx.room.* <methods>; }
+-keep class org.jsoup.** { *; }
+-dontwarn org.jsoup.**
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.tukaani.xz.**
+-dontwarn org.slf4j.**

@@ -1,0 +1,11 @@
+package com.oleather.app.engine
+import android.graphics.Bitmap
+data class TocItem(val title: String, val page: Int)
+data class RichSpan(val start: Int, val end: Int, val bold: Boolean = false, val italic: Boolean = false, val underline: Boolean = false, val code: Boolean = false)
+sealed interface ContentBlock {
+  data class Heading(val label: String, val bold: Boolean = true, val align: Int = 1, val linkPage: Int? = null) : ContentBlock
+  data class Paragraph(val text: String, val bold: Boolean = false, val align: Int = 0, val linkPage: Int? = null, val spans: List<RichSpan> = emptyList(), val isQuote: Boolean = false, val dropCap: Boolean = false) : ContentBlock
+  data class Illustration(val bitmap: Bitmap) : ContentBlock
+}
+data class ReflowPage(val pageNumber: Int, val blocks: List<ContentBlock>, val isScannedFallback: Boolean = false)
+data class LoadedBook(val totalPages: Int, val pages: List<ReflowPage>)
