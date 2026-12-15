@@ -30,7 +30,7 @@ import kotlinx.coroutines.*
   var discovered by remember { mutableStateOf<List<DiscoveredBook>?>(null) }; var scanStatus by remember { mutableStateOf<String?>(null) }
   var scanning by remember { mutableStateOf(false) }; val libSp = remember { ctx.getSharedPreferences("oleather_prefs", android.content.Context.MODE_PRIVATE) }
   var isGrid by remember { mutableStateOf(libSp.getBoolean("lib_grid", true)) }
-  var listScale by remember { mutableFloatStateOf(libSp.getFloat("lib_scale", 1f).coerceIn(1f, 2f)) }
+  var listScale by remember { mutableFloatStateOf(((libSp.all["lib_scale"] as? Number)?.toFloat() ?: 1f).coerceIn(1f, 2f)) }
   var gridCols by remember { mutableIntStateOf(libSp.getInt("lib_cols", 2).coerceIn(1, 4)) }
   LaunchedEffect(isGrid, listScale, gridCols) { libSp.edit().putBoolean("lib_grid", isGrid).putFloat("lib_scale", listScale).putInt("lib_cols", gridCols).apply() }
   val gridState = rememberLazyGridState(); var scrollTopTick by remember { mutableIntStateOf(0) }; LaunchedEffect(scrollTopTick, books.firstOrNull()?.uri) { if (scrollTopTick > 0) gridState.scrollToItem(0) }

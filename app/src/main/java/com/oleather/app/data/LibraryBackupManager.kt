@@ -49,7 +49,7 @@ object LibraryBackupManager {
     val root = JSONObject(txt)
     root.optJSONObject("settings")?.let { sObj ->
       val ed = ctx.getSharedPreferences("oleather_prefs", Context.MODE_PRIVATE).edit()
-      val it = sObj.keys(); while (it.hasNext()) { val k = it.next(); when (val v = sObj.get(k)) { is Boolean -> ed.putBoolean(k, v); is Number -> if (k in setOf("fsize","space","ttsrate","ttspitch")) ed.putFloat(k, v.toFloat()) else if (v is Long) ed.putLong(k, v) else ed.putInt(k, v.toInt()); is String -> ed.putString(k, v) } }
+      val it = sObj.keys(); while (it.hasNext()) { val k = it.next(); when (val v = sObj.get(k)) { is Boolean -> ed.putBoolean(k, v); is Number -> if (k in setOf("fsize","space","ttsrate","ttspitch","lib_scale")) ed.putFloat(k, v.toFloat()) else if (v is Long) ed.putLong(k, v) else ed.putInt(k, v.toInt()); is String -> ed.putString(k, v) } }
       ed.apply()
     }
     val bArr = root.optJSONArray("books") ?: JSONArray()
