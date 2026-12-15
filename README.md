@@ -52,6 +52,6 @@ Q: Why your app over others?
 A: My usual favorite app because of it's functionality, is/was librera, but there's just too many functions and I feel a little lost when an app has just too much going on, so I made this as a sort of middle of the road approach to ebook reading.
 
 Q: Why is your app not on open source app stores?
-A: Because I don't like their shoot first ask questions later policy approach to app submissions, I think it kills momentum and enthusiasm, at least it killed mine for wanting to try submitting to them again. My app is older than this github repo, but no proving that right? I suppose this may change, who knows.
+A: Because I don't like the gatekeeping, I don't like their shoot first ask questions later policy approach to app submissions, I think it kills momentum and enthusiasm, at least it killed mine for wanting to try submitting to them again. My app is older than this github repo because I wanted to get the code right first, but no proving that right? I suppose this may change, who knows.
 
 This app exists first and foremost for me personally and my family and friends, and if some of the world ends up liking it over the bazillion other book reading apps out there, that's great. If not, that's fine too.
