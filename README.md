@@ -54,4 +54,8 @@ A: My usual favorite app because of it's functionality, is/was librera, but ther
 Q: Why is your app not on open source app stores?
 A: Because I don't like the gatekeeping, I don't like their shoot first ask questions later policy approach to app submissions, I think it kills momentum and enthusiasm, at least it killed mine for wanting to try submitting to them again. My app is older than this github repo because I wanted to get the code right first, but no proving that right? I suppose this may change, who knows.
 
+Q: I found your app on google play full of ads!!?? A: Then it's not my app. I don't like google and won't publish my app on the play store. It is simply that someone has taken my project and modified it and put it on there to make money, and in the process, disrespected my efforts here. My apologies if you have encountered that, there's not much I can do about it.
+
+Q: How can I contact you? A: Make an issue on here, it will send me an email. Tell me what feature you feel is missing, or what problem you may have found, and provide screenshots or as much detail as you can, and I will look into it as soon as life allows me to.
+
 This app exists first and foremost for me personally and my family and friends, and if some of the world ends up liking it over the bazillion other book reading apps out there, that's great. If not, that's fine too.
