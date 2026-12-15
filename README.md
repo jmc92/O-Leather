@@ -2,6 +2,19 @@
 
 An independent, open-source, e-book and comic reader for Android built with Jetpack Compose.
 
+## Installation
+
+### Option 1: Automatic Updates via Obtainium (Recommended)
+Install and update O-Leather directly from GitHub Releases using Obtainium—no app store account or middleman required.
+
+1. Download and install Obtainium from its official website (`https://obtainium.imranr.dev/`) or its GitHub Releases (`https://github.com/ImranR98/Obtainium/releases`).
+2. Open Obtainium, tap **Add App**, and paste this repository's full URL into the **App source URL** field.
+3. Tap **Add**, then **Install**. Obtainium automatically checks for new GitHub releases and keeps your app updated.
+
+### Option 2: Direct APK Download
+1. Open the **Releases** tab on the right side of this GitHub page.
+2. Download the latest .APK file under **Assets** and open it to install.
+
 ## Supported Formats
 - **Books & Documents:** PDF (No Reflow, Standard Reflow, Advanced Reflow), EPUB, FB2, MOBI, AZW3, DOCX, ODT, RTF, TXT, MD, HTML (Limited DJVU/Junrar support, barely worth mentioning)
 - **Comics & Archives:** CBZ, CB7
