@@ -7,17 +7,20 @@ object SafScanner {
   private val EXTS = setOf("PDF","EPUB","TXT","CBZ","FB2","DOCX","MD","HTML","HTM","MOBI","AZW3","RTF","ODT","CB7","DJVU","IMAGES","ZIP")
   fun scanFolders(ctx: Context, trees: List<String>, existing: Set<String>): List<DiscoveredBook> = trees.flatMap { t -> scanTree(ctx, Uri.parse(t), existing) }
   private fun scanTree(ctx: Context, treeUri: Uri, existing: Set<String>): List<DiscoveredBook> {
-    val rootId = DocumentsContract.getTreeDocumentId(treeUri); val folder = DocumentFile.fromTreeUri(ctx, treeUri)?.name ?: "Folder"
-    val out = mutableListOf<DiscoveredBook>(); val q = ArrayDeque<String>(); q.add(rootId)
-    val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
-    while (q.isNotEmpty()) { val pid = q.removeFirst(); val cu = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, pid)
-      ctx.contentResolver.query(cu, cols, null, null, null)?.use { c -> while (c.moveToNext()) {
-        val id = c.getString(0); val name = c.getString(1) ?: continue; val mime = c.getString(2) ?: ""
-        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) { q.add(id); continue }
-        val rawExt = name.substringAfterLast(".","").uppercase(); if (rawExt !in EXTS) continue; val ext = if (rawExt == "IMAGES") "EPUB" else rawExt
-        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString()
-        out.add(DiscoveredBook(docUri, name, ext, folder, docUri in existing))
-      } } }
+    val out = mutableListOf<DiscoveredBook>()
+    runCatching {
+      val rootId = DocumentsContract.getTreeDocumentId(treeUri); val folder = DocumentFile.fromTreeUri(ctx, treeUri)?.name ?: "Folder"
+      val q = ArrayDeque<String>(); q.add(rootId)
+      val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+      while (q.isNotEmpty()) { val pid = q.removeFirst(); val cu = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, pid)
+        ctx.contentResolver.query(cu, cols, null, null, null)?.use { c -> while (c.moveToNext()) {
+          val id = c.getString(0) ?: continue; val name = c.getString(1) ?: continue; val mime = c.getString(2) ?: ""
+          if (mime == DocumentsContract.Document.MIME_TYPE_DIR) { q.add(id); continue }
+          val rawExt = name.substringAfterLast(".","").uppercase(); if (rawExt !in EXTS) continue; val ext = if (rawExt == "IMAGES") "EPUB" else rawExt
+          val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString()
+          out.add(DiscoveredBook(docUri, name, ext, folder, docUri in existing))
+        } } }
+    }
     return out
   }
   private fun probeEmbeddedTitle(ctx: Context, uri: Uri, ext: String): String? = runCatching {
@@ -57,11 +60,11 @@ object SafScanner {
     null
   }.getOrNull()
   fun fromSingleUri(ctx: Context, uri: Uri): BookEntity? {
-    val name = DocumentFile.fromSingleUri(ctx, uri)?.name ?: uri.lastPathSegment ?: return null
+    val name = (if (uri.scheme == "file") uri.path?.let { java.io.File(it).name } else DocumentFile.fromSingleUri(ctx, uri)?.name) ?: uri.lastPathSegment ?: return null
     val rawExt = name.substringAfterLast(".","").uppercase(); if (rawExt !in EXTS) return null; val ext = if (rawExt == "IMAGES") "EPUB" else rawExt
     val baseTitle = name.substringBeforeLast(".")
     val looksOpaque = Regex("^(pg)?\\d+([._-](images|kf8|kindle|epub3|epub|noimages|utf8|h))*$", RegexOption.IGNORE_CASE).matches(baseTitle)
     val finalTitle = if (looksOpaque) (probeEmbeddedTitle(ctx, uri, ext) ?: runCatching { val lb = com.oleather.app.engine.MultiFormatEngine.load(ctx, BookEntity(uri.toString(), baseTitle, ext, "Imports"), 1); val pg1 = lb.pages.firstOrNull(); (pg1?.blocks?.filterIsInstance<com.oleather.app.engine.ContentBlock.Heading>()?.firstOrNull()?.label ?: pg1?.blocks?.filterIsInstance<com.oleather.app.engine.ContentBlock.Paragraph>()?.firstOrNull()?.text)?.trim()?.take(80)?.takeIf { it.length >= 2 } }.getOrNull() ?: baseTitle) else baseTitle
-    return BookEntity(uri.toString(), finalTitle, ext, "Imports")
+    return BookEntity(uri.toString(), finalTitle, ext, "Imports", totalPages = 1)
   }
 }

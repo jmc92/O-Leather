@@ -16,8 +16,8 @@ import kotlin.math.abs
   val mul = if (bigUi) 1.45f else 1f; val w by animateDpAsState((if (grabbed) 29f else 14.5f).dp * mul, label = "sbw"); val h by animateDpAsState((if (grabbed) 104f else 52f).dp * mul, label = "sbh")
   val liveFrac = (currentPage.toFloat() / (totalPages - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
   val latestFrac by rememberUpdatedState(liveFrac); val latestOnSelect by rememberUpdatedState(onSelectPage)
-  Box(modifier.fillMaxHeight().width(72.dp).onSizeChanged { trackPx = (it.height - (if (bigUi) 138 else 106)).coerceAtLeast(1).toFloat() }.pointerInput(totalPages, trackPx) {
-    val halfThumb = (if (bigUi) 34.dp else 26.dp).toPx(); val hitSlop = 88.dp.toPx()
+  val boxW = if (bigUi) 58.dp else 46.dp; val restH = if (bigUi) 75.dp else 52.dp; val dens = androidx.compose.ui.platform.LocalDensity.current; Box(modifier.fillMaxHeight().width(boxW).onSizeChanged { trackPx = (it.height - with(dens) { restH.toPx() }).coerceAtLeast(1f) }.pointerInput(totalPages, trackPx) {
+    val halfThumb = (restH / 2f).toPx(); val hitSlop = (if (bigUi) 72.dp else 64.dp).toPx()
     awaitEachGesture {
       val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial); val thumbCenter = latestFrac * trackPx + halfThumb
       if (abs(down.position.y - thumbCenter) > hitSlop) return@awaitEachGesture
@@ -32,6 +32,6 @@ import kotlin.math.abs
     }
   }) {
     val frac = if (grabbed) dragFrac else liveFrac
-    Box(Modifier.offset { IntOffset(if (leftHand) (72.dp.roundToPx() - w.roundToPx() - 6) else 6, (frac * trackPx).toInt()) }.size(w, h).stitchedBox(LeatherColors.LeatherDark, 8.dp))
+    Box(Modifier.offset { IntOffset(if (leftHand) (boxW.roundToPx() - w.roundToPx() - 6) else 6, (frac * trackPx).toInt()) }.size(w, h).stitchedBox(LeatherColors.LeatherDark, 8.dp))
   }
 }

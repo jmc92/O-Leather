@@ -8,3 +8,4 @@
 -dontwarn org.apache.commons.compress.**
 -dontwarn org.tukaani.xz.**
 -dontwarn org.slf4j.**
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }

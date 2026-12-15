@@ -18,14 +18,14 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.TextUnit
 import com.oleather.app.data.AnnotationEntity
 import com.oleather.app.engine.RichSpan
-@Composable fun MarkerText(text: String, annotations: List<AnnotationEntity>, color: Color, fontSize: TextUnit, lineHeight: TextUnit, fontWeight: FontWeight, fontFamily: FontFamily, textAlign: TextAlign, modifier: Modifier = Modifier, searchQuery: String = "", richSpans: List<RichSpan> = emptyList(), allSelected: Boolean = false, outline: Boolean = false, spokenText: String = "", letterSpacing: TextUnit = TextUnit.Unspecified) {
+@Composable fun MarkerText(text: String, annotations: List<AnnotationEntity>, color: Color, fontSize: TextUnit, lineHeight: TextUnit, fontWeight: FontWeight, fontFamily: FontFamily, textAlign: TextAlign, modifier: Modifier = Modifier, searchQuery: String = "", richSpans: List<RichSpan> = emptyList(), allSelected: Boolean = false, outline: Boolean = false, spokenText: String = "", letterSpacing: TextUnit = TextUnit.Unspecified, linkColor: Color = Color(0xFF1B5E91), onJump: ((Int) -> Unit)? = null) {
   val q = searchQuery.trim()
   if (annotations.isEmpty() && q.isEmpty() && richSpans.isEmpty() && !allSelected && spokenText.isBlank()) { Text(text, color = color, fontSize = fontSize, lineHeight = lineHeight, letterSpacing = letterSpacing, fontWeight = fontWeight, fontFamily = fontFamily, textAlign = textAlign, modifier = modifier); return }
   val styled = buildAnnotatedString {
     append(text); if (letterSpacing != TextUnit.Unspecified && text.isNotEmpty()) addStyle(SpanStyle(letterSpacing = letterSpacing), 0, text.length); if (allSelected && text.isNotEmpty()) addStyle(SpanStyle(background = Color(0xFF4A78B8).copy(alpha = 0.35f)), 0, text.length)
     for (rs in richSpans) {
       val s = rs.start.coerceIn(0, text.length); val e = rs.end.coerceIn(0, text.length); if (e <= s) continue
-      addStyle(SpanStyle(fontWeight = if (rs.bold) FontWeight.Bold else null, fontStyle = if (rs.italic) FontStyle.Italic else null, textDecoration = if (rs.underline) TextDecoration.Underline else null, fontFamily = if (rs.code) FontFamily.Monospace else null, background = if (rs.code) color.copy(alpha = 0.10f) else Color.Unspecified), s, e)
+      addStyle(SpanStyle(color = if (rs.linkPage != null) linkColor else Color.Unspecified, fontWeight = if (rs.bold || rs.linkPage != null) FontWeight.Bold else null, fontStyle = if (rs.italic) FontStyle.Italic else null, textDecoration = if (rs.underline || rs.linkPage != null) TextDecoration.Underline else null, fontFamily = if (rs.code) FontFamily.Monospace else null, background = if (rs.code) color.copy(alpha = 0.10f) else Color.Unspecified), s, e)
     }
     for (ann in annotations) {
       val k = ann.selectedText.trim(); if (k.length < 2) continue
@@ -46,7 +46,7 @@ import com.oleather.app.engine.RichSpan
     }
     val spk = spokenText.trim(); if (spk.length >= 2) { var from = 0; while (from < text.length) { val idx = text.indexOf(spk, from, ignoreCase = true); if (idx < 0) break; addStyle(SpanStyle(background = LeatherColors.GoldTan.copy(alpha = 0.42f)), idx, idx + spk.length); from = idx + spk.length } }
   }
-  Text(styled, color = color, fontSize = fontSize, lineHeight = lineHeight, letterSpacing = letterSpacing, fontWeight = fontWeight, fontFamily = fontFamily, textAlign = textAlign, modifier = modifier)
+  var lay by remember(text) { mutableStateOf<TextLayoutResult?>(null) }; val linkSpans = remember(richSpans) { richSpans.filter { it.linkPage != null } }; val tapMod = if (onJump != null && linkSpans.isNotEmpty()) modifier.pointerInput(text, linkSpans) { awaitEachGesture { val d = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial); val u = waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial); if (u != null && (u.position - d.position).getDistance() < 24f) { val l = lay ?: return@awaitEachGesture; val pad = 1.dp.toPx(); val off = l.getOffsetForPosition(u.position); val hit = linkSpans.firstOrNull { off in it.start..it.end }?.linkPage ?: linkSpans.firstOrNull { sp -> (sp.start until sp.end.coerceAtMost(text.length)).any { ci -> l.getBoundingBox(ci).inflate(pad).contains(u.position) } }?.linkPage; if (hit != null) { u.consume(); onJump(hit) } } } } else modifier; Text(styled, color = color, fontSize = fontSize, lineHeight = lineHeight, letterSpacing = letterSpacing, fontWeight = fontWeight, fontFamily = fontFamily, textAlign = textAlign, onTextLayout = { lay = it }, modifier = tapMod)
 }
 @Composable fun MarkerColorPickerDialog(current: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
   val initHsv = remember(current) { FloatArray(3).also { android.graphics.Color.colorToHSV(current.toInt(), it) } }

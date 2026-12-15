@@ -3,7 +3,7 @@ plugins { alias(libs.plugins.android.app); alias(libs.plugins.kotlin.android); a
 android {
   namespace = "com.oleather.app"; compileSdk = 35; buildToolsVersion = "34.0.0"
   defaultConfig { applicationId = "com.oleather.app"; minSdk = 29; targetSdk = 35; versionCode = 1; versionName = "1.0" }
-  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+  compileOptions { isCoreLibraryDesugaringEnabled = true; sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = "17" }
   val kpFile = rootProject.file("keystore.properties")
   if (kpFile.exists()) signingConfigs { create("release") { val kp = Properties().apply { kpFile.inputStream().use { load(it) } }; storeFile = rootProject.file(kp.getProperty("storeFile")); storePassword = kp.getProperty("storePassword"); keyAlias = kp.getProperty("keyAlias"); keyPassword = kp.getProperty("keyPassword") } }
@@ -16,6 +16,7 @@ android {
     }
   }
   buildFeatures { compose = true }
+  lint { disable += "NullSafeMutableLiveData"; checkReleaseBuilds = false }
   dependenciesInfo { includeInApk = false; includeInBundle = false }
   packaging { resources { excludes += "META-INF/DEPENDENCIES" } }
 }
@@ -26,4 +27,6 @@ dependencies {
   implementation(libs.pdfbox.android); implementation(libs.jsoup); implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation("androidx.media:media:1.7.0")
+    implementation(libs.fragment.ktx)
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

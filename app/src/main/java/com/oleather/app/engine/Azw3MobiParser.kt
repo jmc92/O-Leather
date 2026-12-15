@@ -39,16 +39,22 @@ internal object Azw3MobiParser {
       if (bIdx != null && bIdx + 2 < numRecs) { val kHtml = extract(bIdx + 1); if (kHtml.length > html.length) html = kHtml }
     }
     val doc = Jsoup.parse(html)
-    val pages = mutableListOf<ReflowPage>(); val cur = mutableListOf<ContentBlock>(); var chars = 0
+    val pages = mutableListOf<ReflowPage>(); val cur = mutableListOf<ContentBlock>(); var chars = 0; val pm = HashMap<String, Int>(); val linkMap = HashMap<String, Int>()
     val junkRe = Regex("[a-zA-Z0-9_-]{3,80}\"\\s+aid=\"[^\"<>]{1,40}\">\\s*")
-    for (el in doc.select("h1,h2,h3,h4,p,blockquote,li")) {
+    for (el in doc.select("h1,h2,h3,h4,p,blockquote,li")) { if ((el.tagName() == "blockquote" || el.tagName() == "li") && el.select("h1,h2,h3,h4,p,blockquote,li").size > 1) continue;
       val (rawT, sp) = RichTextParser.fromElement(el)
       val t = rawT.replace(junkRe, "").trim(); if (t.isEmpty()) continue
       val isH = el.tagName().startsWith("h")
       if ((isH || chars > 2200) && cur.isNotEmpty()) { pages.add(ReflowPage(pages.size + 1, cur.toList())); cur.clear(); chars = 0 }
+      val pgNo = pages.size + 1
+      el.attr("id").lowercase().takeIf { it.isNotEmpty() }?.let { pm["#$it"] = pgNo }
+      el.attr("aid").lowercase().takeIf { it.isNotEmpty() }?.let { pm["#$it"] = pgNo }
+      el.select("[id], [aid], a[name]").forEach { s -> s.attr("id").lowercase().takeIf { it.isNotEmpty() }?.let { pm["#$it"] = pgNo }; s.attr("aid").lowercase().takeIf { it.isNotEmpty() }?.let { pm["#$it"] = pgNo }; s.attr("name").lowercase().takeIf { it.isNotEmpty() }?.let { pm["#$it"] = pgNo } }
       cur.add(if (isH) ContentBlock.Heading(t) else ContentBlock.Paragraph(t, spans = if (t.length == rawT.length) sp else emptyList(), isQuote = el.tagName() == "blockquote")); chars += t.length
     }
     if (cur.isNotEmpty()) pages.add(ReflowPage(pages.size + 1, cur))
+    doc.select("a[href^=#]").forEach { a -> val t = a.text().trim(); val p = pm[a.attr("href").lowercase()]; if (t.isNotEmpty() && p != null) linkMap[t.lowercase()] = p }
+    if (linkMap.isNotEmpty()) { for (i in pages.indices) { val pg = pages[i]; val nb = pg.blocks.map { b -> when (b) { is ContentBlock.Paragraph -> { val lp = linkMap[b.text.trim().lowercase()]; if (lp != null && lp != pg.pageNumber) b.copy(linkPage = lp, spans = b.spans + RichSpan(0, b.text.length, underline = true, linkPage = lp)) else b }; is ContentBlock.Heading -> b; else -> b } }; pages[i] = pg.copy(blocks = nb) } }
     return LoadedBook(pages.size.coerceAtLeast(1), pages)
   }
 }

@@ -18,7 +18,7 @@ internal object OfflineDictionary {
             if (sb.length < 900) {
               if (sb.isNotEmpty()) sb.append("\n\n")
               if (parts[1].isNotBlank()) sb.append("[${parts[1]}]\n")
-              sb.append("• ${parts[2]}")
+              sb.append("\u2022 ${parts[2]}")
             }
           }
         }

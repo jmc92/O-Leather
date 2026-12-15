@@ -6,5 +6,6 @@ Features:
 - Customizable Radial Quick Fan, Left/Right Hand UI, and Big UI mode
 - Offline dictionary, custom highlight colors, notes, and in-book search
 - Built-in Text-to-Speech (TTS) with background playback and Musician auto-scroll mode
-- Optional Public Domain search via Project Gutenberg and the Internet Archive
+- Custom .ttf/.otf font imports, custom font & link colors, and per-book settings
+- Optional Public Domain search via Project Gutenberg, the Internet Archive, and Open Library
 - Zero telemetry, zero analytics, and 100% offline unless you run a Public Domain search

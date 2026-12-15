@@ -36,11 +36,12 @@ object LibraryBackupManager {
   }.getOrElse { "Backup failed: ${it.message}" }
   fun autoBackupSession(ctx: Context, db: AppDatabase) {
     runCatching {
-      val json = buildJson(ctx, db)
+      val bytes = buildJson(ctx, db).toByteArray()
       val col = MediaStore.Files.getContentUri("external")
-      ctx.contentResolver.delete(col, "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("oleather_autobackup.json", "%UBooks%"))
-      val cv = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "oleather_autobackup.json"); put(MediaStore.MediaColumns.MIME_TYPE, "application/json"); put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/UBooks") }
-      ctx.contentResolver.insert(col, cv)?.let { u -> ctx.contentResolver.openOutputStream(u)?.use { it.write(json.toByteArray()) } }
+      val sel = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+      val existing = ctx.contentResolver.query(col, arrayOf(MediaStore.MediaColumns._ID), sel, arrayOf("oleather_autobackup.json", "%UBooks%"), null)?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(col, c.getLong(0)) else null }
+      val target = existing ?: ctx.contentResolver.insert(col, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "oleather_autobackup.json"); put(MediaStore.MediaColumns.MIME_TYPE, "application/json"); put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/UBooks") })
+      target?.let { u -> ctx.contentResolver.openOutputStream(u, "wt")?.use { it.write(bytes) } }
     }
   }
   suspend fun importFromUri(ctx: Context, db: AppDatabase, uri: Uri): String = runCatching {
@@ -59,12 +60,12 @@ object LibraryBackupManager {
     val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
     for (i in 0 until bmArr.length()) { val o = bmArr.getJSONObject(i); db.bookmarkDao().insert(BookmarkEntity(bookUri = o.getString("bookUri"), page = o.getInt("page"), label = o.getString("label"), createdAt = o.optLong("createdAt", System.currentTimeMillis()))) }
     val anArr = root.optJSONArray("annotations") ?: JSONArray()
-    for (i in 0 until anArr.length()) { val o = anArr.getJSONObject(i); db.annotationDao().insert(AnnotationEntity(bookUri = o.getString("bookUri"), page = o.getInt("page"), selectedText = o.getString("selectedText"), note = o.optString("note"), colorArgb = o.optLong("colorArgb", 0xFFFFEB3BL), createdAt = o.optLong("createdAt", System.currentTimeMillis()))) }; val cbArr = root.optJSONArray("collection_bgs") ?: JSONArray(); for (i in 0 until cbArr.length()) { val o = cbArr.getJSONObject(i); db.bookDao().upsertColBg(CollectionBgEntity(o.getString("name"), o.optString("bgUri", ""))) }
+    for (i in 0 until anArr.length()) { val o = anArr.getJSONObject(i); db.annotationDao().insert(AnnotationEntity(bookUri = o.getString("bookUri"), page = o.getInt("page"), selectedText = o.getString("selectedText"), note = o.optString("note"), colorArgb = o.optLong("colorArgb", 0xFFFFEB3BL), createdAt = o.optLong("createdAt", System.currentTimeMillis()))) }
+    val cbArr = root.optJSONArray("collection_bgs") ?: JSONArray()
+    for (i in 0 until cbArr.length()) { val o = cbArr.getJSONObject(i); db.bookDao().upsertColBg(CollectionBgEntity(o.getString("name"), o.optString("bgUri", ""))) }
     "Restored ${books.size} books, ${bmArr.length()} bookmarks, notes & settings"
   }.getOrElse { "Restore failed: ${it.message}" }
   fun openGoogleDrive(ctx: Context) {
-    val launch = ctx.packageManager.getLaunchIntentForPackage("com.google.android.apps.docs")
-    if (launch != null) { runCatching { ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return }
-    val web = Uri.Builder().scheme("https").authority("drive.google.com").build(); runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, web).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    runCatching { val send = Intent(Intent.ACTION_SEND).apply { type = "application/json"; putExtra(Intent.EXTRA_SUBJECT, "O-Leather Backup"); putExtra(Intent.EXTRA_TEXT, buildJson(ctx, AppDatabase.get(ctx))) }; ctx.startActivity(Intent.createChooser(send, "Share Backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
   }
 }

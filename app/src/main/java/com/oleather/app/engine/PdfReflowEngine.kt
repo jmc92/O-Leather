@@ -31,10 +31,11 @@ object PdfReflowEngine {
     override fun strokePath() = endPath(); override fun fillPath(w: Path.FillType) = endPath()
     override fun endPath() { if (px1 > px0) addRect(px0, py0, px1, py1); px0 = Float.MAX_VALUE; py0 = Float.MAX_VALUE; px1 = 0f; py1 = 0f }
   }
-  private val cache = android.util.LruCache<String, ReflowPage>(32)
+  private val cache = android.util.LruCache<String, ReflowPage>(10); private val pageCountCache = android.util.LruCache<String, Int>(16)
   private val lock = Any()
   private var openUri: String? = null; private var openDoc: PDDocument? = null
-  private fun docFor(ctx: Context, uri: Uri): PDDocument? { if (openUri == uri.toString() && openDoc != null) return openDoc; runCatching { openDoc?.close() }; openDoc = runCatching { ctx.contentResolver.openInputStream(uri)?.use { PDDocument.load(it) } }.getOrNull(); openUri = if (openDoc != null) uri.toString() else null; return openDoc }
+  fun closeDocument() { synchronized(lock) { runCatching { openDoc?.close() }; openDoc = null; openUri = null; cache.evictAll() } }
+  private fun docFor(ctx: Context, uri: Uri): PDDocument? { if (openUri == uri.toString() && openDoc != null) return openDoc; runCatching { openDoc?.close() }; openDoc = runCatching { ctx.contentResolver.openInputStream(uri)?.use { PDDocument.load(it, MemoryUsageSetting.setupMixed(24L * 1024 * 1024)) } }.getOrNull(); openUri = if (openDoc != null) uri.toString() else null; return openDoc }
   private val TRAIL_PG = Regex("\\s*(?:\\.{2,}|…|\\s{2,})\\s*(?:[ivxlcdm]+|\\d+)\\s*$", RegexOption.IGNORE_CASE); private val ROMAN_ONLY = Regex("^[ivxlcdm]+$", RegexOption.IGNORE_CASE)
   fun peekCached(uri: Uri, page1: Int, beforeReflow: Boolean): ReflowPage? = cache.get(uri.toString() + (if (beforeReflow) "|N|" else "|R3|") + page1)
   fun prefetch(ctx: Context, uri: Uri, page1: Int) { if (page1 < 1) return; val k = uri.toString() + "|R3|" + page1; if (cache.get(k) != null) return; runCatching { synchronized(lock) { val doc = docFor(ctx, uri) ?: return; if (page1 <= doc.numberOfPages && cache.get(k) == null) cache.put(k, extractPage(ctx, uri, doc, page1)) } } }
@@ -46,7 +47,7 @@ object PdfReflowEngine {
     val pg = doc.getPage(page1 - 1); val box = pg.cropBox ?: pg.mediaBox; val pgW = box.width; val pgH = box.height; val offX = box.lowerLeftX; val raw = mutableListOf<LineInfo>()
     val st = object : PDFTextStripper() { override fun writeString(t: String, pos: List<TextPosition>) { if (t.isNotBlank() && pos.isNotEmpty()) { val y = pos[0].yDirAdj; val h = pos.maxOf { it.heightDir }; val b = pos.any { val fn = it.font?.name ?: ""; val fd = it.font?.fontDescriptor; fn.contains("Bold", true) || fn.contains("Semi", true) || fn.contains("Demi", true) || fn.contains("Heavy", true) || fn.contains("Black", true) || fn.endsWith("-Bd", true) || (fd?.fontWeight ?: 400f) >= 550f || (fd?.stemV ?: 0f) >= 110f }; val lm = pos.first().xDirAdj - offX; val rm = pgW - (pos.last().xDirAdj + pos.last().widthDirAdj - offX); val al = when { abs(lm - rm) <= pgW * 0.032f && lm > pgW * 0.13f -> 1; rm < pgW * 0.12f && lm > pgW * 0.52f -> 2; else -> 0 }; raw.add(LineInfo(y, y - h, h, b, al, t.trim())) } } }
     st.startPage = page1; st.endPage = page1; st.getText(doc)
-    val linkMap = mutableListOf<Pair<Float, Int>>(); runCatching { pg.annotations.filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink>().forEach { ann -> val rawD = ann.destination ?: (ann.action as? com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo)?.destination; val d = if (rawD is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination) runCatching { doc.documentCatalog?.findNamedDestinationPage(rawD) }.getOrNull() else rawD; val pdPg = d as? com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination; val pNum = pdPg?.page?.let { val idx = doc.pages.indexOf(it); if (idx >= 0) idx + 1 else null } ?: pdPg?.pageNumber?.let { if (it >= 0) it + 1 else null } ?: -1; if (pNum > 0) { val yTop = pgH - (ann.rectangle.upperRightY - box.lowerLeftY); linkMap.add(yTop to pNum) } } }
+    val linkMap = mutableListOf<Pair<Float, Int>>(); runCatching { pg.annotations.filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink>().forEach { ann -> val rawD = ann.destination ?: (ann.action as? com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo)?.destination; val d = if (rawD is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination) runCatching { doc.documentCatalog?.findNamedDestinationPage(rawD) }.getOrNull() else rawD; val pdPg = d as? com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination; val pNum = pdPg?.page?.let { val idx = doc.pages.indexOf(it); if (idx >= 0) idx + 1 else null } ?: pdPg?.pageNumber?.let { if (it >= 0) it + 1 else null } ?: -1; if (pNum > 0) { val mBox = pg.mediaBox ?: box; val yMid = mBox.upperRightY - (ann.rectangle.lowerLeftY + ann.rectangle.upperRightY) * 0.5f; linkMap.add(yMid to pNum) } } }
     val filtered = raw.filter { !PAGE_NUM.matches(it.text) && it.y > pgH * 0.05f && it.y < pgH * 0.94f }.toMutableList()
     val drops = filtered.filter { it.text.length == 1 && it.text[0].isLetter() && it.maxH > 18f }
     drops.forEach { d -> val target = filtered.filter { it !== d && it.text.length > 2 }.minByOrNull { abs(it.topY - d.topY) }; if (target != null && abs(target.topY - d.topY) < 18f) { target.text = d.text + target.text; filtered.remove(d) } }
@@ -77,13 +78,13 @@ object PdfReflowEngine {
   }
   private fun cropRect(ctx: Context, uri: Uri, page1: Int, l: Float, t: Float, r: Float, b: Float): Bitmap? {
     var out: Bitmap? = null
-    ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd -> PdfRenderer(pfd).use { ren -> if (page1 in 1..ren.pageCount) ren.openPage(page1 - 1).use { pg ->
+    runCatching { ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd -> PdfRenderer(pfd).use { ren -> if (page1 in 1..ren.pageCount) ren.openPage(page1 - 1).use { pg ->
       val w = 1080; val h = (1080f * pg.height / pg.width).toInt(); val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); full.eraseColor(Color.WHITE); pg.render(full, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
       val x0 = (w * l.coerceIn(0f, 0.92f)).toInt(); val y0 = (h * t.coerceIn(0f, 0.92f)).toInt()
       val x1 = (w * r.coerceIn(0.08f, 1f)).toInt().coerceAtLeast(x0 + 1); val y1 = (h * b.coerceIn(0.08f, 1f)).toInt().coerceAtLeast(y0 + 1)
       if ((x1 - x0) > 60 && (y1 - y0) > 60) out = Bitmap.createBitmap(full, x0, y0, x1 - x0, y1 - y0)
       full.recycle()
-    } } }
+    } } } }
     return out
   }
   private fun trimMargins(b: Bitmap): Bitmap {
@@ -94,10 +95,10 @@ object PdfReflowEngine {
     return Bitmap.createBitmap(b, l, t, r - l, bt - t).also { if (it !== b) b.recycle() }
   }
   fun renderNativeWindow(ctx: Context, uri: Uri, centerPage1: Int, targetW: Int = 1080): LoadedBook {
-    val tag = if (targetW > 1200) "|HD|" else "|N|"; val k = uri.toString() + tag + centerPage1; cache.get(k)?.let { return LoadedBook(1, listOf(it)) }
+    val tag = if (targetW > 1200) "|HD|" else "|N|"; val k = uri.toString() + tag + centerPage1; cache.get(k)?.let { val ct = pageCountCache.get(uri.toString()) ?: 1; if (ct > 1) return LoadedBook(ct, listOf(it)) }
     var total = 1; var out: ReflowPage? = null
     runCatching { ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd -> PdfRenderer(pfd).use { r ->
-      total = r.pageCount.coerceAtLeast(1); val p = centerPage1.coerceIn(1, total)
+      total = r.pageCount.coerceAtLeast(1); pageCountCache.put(uri.toString(), total); val p = centerPage1.coerceIn(1, total)
       r.openPage(p - 1).use { pg -> val rawB = Bitmap.createBitmap(targetW, (targetW.toFloat() * pg.height / pg.width).toInt(), Bitmap.Config.ARGB_8888); rawB.eraseColor(Color.WHITE); pg.render(rawB, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); val b = trimMargins(rawB); out = ReflowPage(p, listOf(ContentBlock.Illustration(b)), true).also { cache.put(uri.toString()+tag+p, it) } }
     } } }.onFailure { out = ReflowPage(1, listOf(ContentBlock.Paragraph("Unable to open PDF (file is empty or corrupted).")), true) }
     return LoadedBook(total, listOfNotNull(out))

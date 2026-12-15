@@ -31,7 +31,7 @@ class TtsPlaybackService : Service() {
         mh.post {
           if (!_playing.value) return@post
           if (i + 1 <= sents.lastIndex) speakOne(i + 1)
-          else if (autoTurn && curPage < totalPages) { _sentence.value = ""; curPage++; _page.value = curPage; notify("Page $curPage/$totalPages • ${book?.title.orEmpty()}"); loadAndSpeak(curPage) }
+          else if (autoTurn && curPage < totalPages) { _sentence.value = ""; curPage++; _page.value = curPage; notify("Page $curPage/$totalPages \u2022 ${book?.title.orEmpty()}"); loadAndSpeak(curPage) }
           else stopAll()
         }
       }
@@ -51,21 +51,21 @@ class TtsPlaybackService : Service() {
       mh.post { sents = list; if (!_playing.value || list.isEmpty()) stopAll() else speakOne(0) }
     }
   }
-  private fun stepPage(d: Int) { val n = (curPage + d).coerceIn(1, totalPages); curPage = n; _page.value = n; notify("Page $n/$totalPages • ${book?.title.orEmpty()}"); loadAndSpeak(n) }
-  private fun stopAll() { _playing.value = false; _sentence.value = ""; runCatching { sharedTts?.stop() }; stopSelf() }
+  private fun stepPage(d: Int) { val n = (curPage + d).coerceIn(1, totalPages); curPage = n; _page.value = n; notify("Page $n/$totalPages \u2022 ${book?.title.orEmpty()}"); loadAndSpeak(n) }
+  private fun stopAll() { _playing.value = false; _sentence.value = ""; runCatching { sharedTts?.stop() }; runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }; stopSelf() }
   private fun notify(sub: String) {
-    if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("oleather_tts", "O-Leather TTS", NotificationManager.IMPORTANCE_LOW))
-    fun pi(c: Int, a: String) = PendingIntent.getService(this, c, Intent(this, TtsPlaybackService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
+    getSystemService(NotificationManager::class.java)?.createNotificationChannel(NotificationChannel("oleather_tts", "O-Leather TTS", NotificationManager.IMPORTANCE_LOW))
+    fun pi(c: Int, a: String) = PendingIntent.getService(this, c, Intent(this, TtsPlaybackService::class.java).setAction(a), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     ms?.setMetadata(MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_TITLE, book?.title ?: "O-Leather TTS").putString(MediaMetadataCompat.METADATA_KEY_ARTIST, sub).build())
     val n = NotificationCompat.Builder(this, "oleather_tts").setContentTitle(book?.title ?: "O-Leather TTS").setContentText(sub).setSmallIcon(android.R.drawable.ic_media_play).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).addAction(android.R.drawable.ic_media_previous, "Prev", pi(2, "PREV")).addAction(android.R.drawable.ic_media_pause, "Stop", pi(1, "STOP")).addAction(android.R.drawable.ic_media_next, "Next", pi(3, "NEXT")).setStyle(MediaStyle().setMediaSession(ms?.sessionToken).setShowActionsInCompactView(0, 1, 2)).build()
-    if (Build.VERSION.SDK_INT >= 29) startForeground(4041, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(4041, n)
+    runCatching { startForeground(4041, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }.onFailure { stopAll() }
   }
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     MediaButtonReceiver.handleIntent(ms, intent)
     when (intent?.action) { "STOP" -> { stopAll(); return START_NOT_STICKY }; "PREV" -> { stepPage(-1); return START_STICKY }; "NEXT" -> { stepPage(1); return START_STICKY } }
-    if (wl == null) wl = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "O-Leather:TTS").apply { setReferenceCounted(false) }; if (wl?.isHeld != true) wl?.acquire(4 * 3600_000L)
+    if (wl == null) wl = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "O-Leather:TTS")?.apply { setReferenceCounted(false) }; if (wl?.isHeld != true) wl?.acquire(4 * 3600_000L)
     if (ms == null) ms = MediaSessionCompat(this, "O-LeatherTTS").apply { setCallback(object : MediaSessionCompat.Callback() { override fun onPause() { stopAll() }; override fun onStop() { stopAll() }; override fun onSkipToPrevious() { stepPage(-1) }; override fun onSkipToNext() { stepPage(1) } }); setPlaybackState(PlaybackStateCompat.Builder().setActions(PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SKIP_TO_NEXT).setState(PlaybackStateCompat.STATE_PLAYING, 0L, 1f).build()); isActive = true }
-    notify("Page $curPage/$totalPages • ${book?.title.orEmpty()}")
+    notify("Page $curPage/$totalPages \u2022 ${book?.title.orEmpty()}")
     ensureTts(applicationContext) { attachListener(); if (_playing.value) loadAndSpeak(curPage) }
     return START_STICKY
   }

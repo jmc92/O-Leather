@@ -23,7 +23,7 @@ if (bigUi) {
       val cur = hits.getOrNull(activeIdx)
       Row(modifier.fillMaxWidth().padding(horizontal = 10.dp).height(48.dp).stitchedBox(LeatherColors.LeatherDark, 11.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StitchedPill("<", false, { onSelectHit((activeIdx - 1 + hits.size) % hits.size) }, Modifier.height(38.dp))
-        Text("${activeIdx + 1}/${hits.size} · P.${cur?.page ?: 1}", color = LeatherColors.GoldTan, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text("${activeIdx + 1}/${hits.size} \u00B7 P.${cur?.page ?: 1}", color = LeatherColors.GoldTan, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         StitchedPill(">", false, { onSelectHit((activeIdx + 1) % hits.size) }, Modifier.height(38.dp))
         StitchedPill("List", false, { tab = 2; collapsed = false }, Modifier.height(38.dp))
         StitchedPill("X", false, onClose, Modifier.height(38.dp))
@@ -66,7 +66,7 @@ if (bigUi) {
     val cur = hits.getOrNull(activeIdx)
     Row(modifier.fillMaxWidth().padding(horizontal = 10.dp).height(40.dp).stitchedBox(LeatherColors.LeatherDark, 10.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       StitchedPill("<", false, { onSelectHit((activeIdx - 1 + hits.size) % hits.size) }, Modifier.height(32.dp))
-      Text("${activeIdx + 1}/${hits.size} · P.${cur?.page ?: 1}", color = LeatherColors.GoldTan, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+      Text("${activeIdx + 1}/${hits.size} \u00B7 P.${cur?.page ?: 1}", color = LeatherColors.GoldTan, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
       StitchedPill(">", false, { onSelectHit((activeIdx + 1) % hits.size) }, Modifier.height(32.dp))
       StitchedPill("List", false, { tab = 2; collapsed = false }, Modifier.height(32.dp))
       StitchedPill("X", false, onClose, Modifier.height(32.dp))
