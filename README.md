@@ -1,4 +1,4 @@
-# O-Leather
+# O-Leather (Open Leather)
 
 An independent, open-source, e-book and comic reader for Android built with Jetpack Compose.
 
