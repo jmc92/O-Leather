@@ -57,10 +57,10 @@ object LibraryBackupManager {
     if (books.isNotEmpty()) db.bookDao().insertAll(books)
     val fArr = root.optJSONArray("folders") ?: JSONArray()
     for (i in 0 until fArr.length()) { val o = fArr.getJSONObject(i); db.bookDao().upsertFolder(WatchedFolderEntity(o.getString("treeUri"), o.getString("displayName"))) }
-    val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
-    for (i in 0 until bmArr.length()) { val o = bmArr.getJSONObject(i); db.bookmarkDao().insert(BookmarkEntity(bookUri = o.getString("bookUri"), page = o.getInt("page"), label = o.getString("label"), createdAt = o.optLong("createdAt", System.currentTimeMillis()))) }
+    val sq = db.openHelper.readableDatabase; val exBm = HashSet<String>(); runCatching { sq.query("SELECT bookUri,page,label FROM bookmarks").use { c -> while (c.moveToNext()) exBm.add(c.getString(0)+"|"+c.getInt(1)+"|"+c.getString(2)) } }; val exAn = HashSet<String>(); runCatching { sq.query("SELECT bookUri,page,selectedText,note FROM annotations").use { c -> while (c.moveToNext()) exAn.add(c.getString(0)+"|"+c.getInt(1)+"|"+c.getString(2)+"|"+c.getString(3)) } }; val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
+    for (i in 0 until bmArr.length()) { val o = bmArr.getJSONObject(i); if (exBm.add(o.getString("bookUri")+"|"+o.getInt("page")+"|"+o.getString("label"))) db.bookmarkDao().insert(BookmarkEntity(bookUri = o.getString("bookUri"), page = o.getInt("page"), label = o.getString("label"), createdAt = o.optLong("createdAt", System.currentTimeMillis()))) }
     val anArr = root.optJSONArray("annotations") ?: JSONArray()
-    for (i in 0 until anArr.length()) { val o = anArr.getJSONObject(i); db.annotationDao().insert(AnnotationEntity(bookUri = o.getString("bookUri"), page = o.getInt("page"), selectedText = o.getString("selectedText"), note = o.optString("note"), colorArgb = o.optLong("colorArgb", 0xFFFFEB3BL), createdAt = o.optLong("createdAt", System.currentTimeMillis()))) }
+    for (i in 0 until anArr.length()) { val o = anArr.getJSONObject(i); if (exAn.add(o.getString("bookUri")+"|"+o.getInt("page")+"|"+o.getString("selectedText")+"|"+o.optString("note"))) db.annotationDao().insert(AnnotationEntity(bookUri = o.getString("bookUri"), page = o.getInt("page"), selectedText = o.getString("selectedText"), note = o.optString("note"), colorArgb = o.optLong("colorArgb", 0xFFFFEB3BL), createdAt = o.optLong("createdAt", System.currentTimeMillis()))) }
     val cbArr = root.optJSONArray("collection_bgs") ?: JSONArray()
     for (i in 0 until cbArr.length()) { val o = cbArr.getJSONObject(i); db.bookDao().upsertColBg(CollectionBgEntity(o.getString("name"), o.optString("bgUri", ""))) }
     "Restored ${books.size} books, ${bmArr.length()} bookmarks, notes & settings"
