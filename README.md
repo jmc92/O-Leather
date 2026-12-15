@@ -49,7 +49,7 @@ Q: Did you code this all yourself?
 A: Actually, Ai, Gemini chat specifically, helped in all manner of ways I could get it to. I'm not a kotlin pro, but I know how projects work, and I spent many many days and evenings bug checking and recompiling and observing code outputs so that I could ensure a high quality in an app that would make me want to read on the phone.
 
 Q: Why your app over others?
-A: My usual favorite app because of it's functionality, is/was librera, but there's just too many functions and I feel a little lost when an app has just too much going on, so I made this as a sort of middle of the road approach to ebook reading.
+A: My usual favorite app because of it's functionality, is/was librera, but there's just too many functions and I feel a little lost when an app has just too much going on, so I made this as a sort of middle of the road approach to ebook reading. Maybe this appeals to you too.
 
 Q: Why is your app not on open source app stores?
 A: Because I don't like the gatekeeping, I don't like their shoot first ask questions later policy approach to app submissions, I think it kills momentum and enthusiasm, at least it killed mine for wanting to try submitting to them again. My app is older than this github repo because I wanted to get the code right first, but no proving that right? I suppose this may change, who knows.
