@@ -106,7 +106,7 @@ object PdfReflowEngine {
   fun renderNativePage(ctx: Context, uri: Uri, page1: Int): ReflowPage = renderNativeWindow(ctx, uri, page1).pages.firstOrNull() ?: ReflowPage(page1, emptyList(), true)
   fun extractAllTextPages(ctx: Context, uri: Uri): List<ReflowPage> = synchronized(lock) {
     val doc = docFor(ctx, uri) ?: return@synchronized emptyList()
-    val tot = doc.numberOfPages.coerceAtLeast(1)
-    (1..tot).map { p1 -> cache.get(uri.toString() + "|R3|" + p1) ?: extractPage(ctx, uri, doc, p1) }
+    val tot = doc.numberOfPages.coerceAtLeast(1); val st = PDFTextStripper()
+    (1..tot).map { p1 -> cache.get(uri.toString() + "|R3|" + p1) ?: run { st.startPage = p1; st.endPage = p1; val tx = runCatching { st.getText(doc) }.getOrDefault("").trim(); ReflowPage(p1, if (tx.isEmpty()) emptyList() else listOf(ContentBlock.Paragraph(tx))) } }
   }
 }

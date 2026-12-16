@@ -55,6 +55,7 @@ internal object BookDiskCache {
         pArr.put(JSONObject().put("pg",pg.pageNumber).put("sf",pg.isScannedFallback).put("blocks",bArr))
       }
       fileFor(ctx, book).writeText(JSONObject().put("total",lb.totalPages).put("pages",pArr).toString())
+      val all = (File(ctx.cacheDir, "book_index").listFiles().orEmpty().toList() + File(ctx.cacheDir, "book_imgs").listFiles().orEmpty().toList()).sortedBy { it.lastModified() }; var totB = all.sumOf { it.length() }; for (f in all) { if (totB <= 125_000_000L) break; totB -= f.length(); f.delete() }
     }
   }
 }

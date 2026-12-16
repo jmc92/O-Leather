@@ -2,7 +2,7 @@ import java.util.Properties
 plugins { alias(libs.plugins.android.app); alias(libs.plugins.kotlin.android); alias(libs.plugins.kotlin.compose); alias(libs.plugins.ksp) }
 android {
   namespace = "com.oleather.app"; compileSdk = 35; buildToolsVersion = "34.0.0"
-  defaultConfig { applicationId = "com.oleather.app"; minSdk = 29; targetSdk = 35; versionCode = 1; versionName = "1.0" }
+  defaultConfig { applicationId = "com.oleather.app"; minSdk = 29; targetSdk = 35; versionCode = 2; versionName = "1.1" }
   compileOptions { isCoreLibraryDesugaringEnabled = true; sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = "17" }
   val kpFile = rootProject.file("keystore.properties")

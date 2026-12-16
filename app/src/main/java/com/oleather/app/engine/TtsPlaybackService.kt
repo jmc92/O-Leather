@@ -69,7 +69,7 @@ class TtsPlaybackService : Service() {
     ensureTts(applicationContext) { attachListener(); if (_playing.value) loadAndSpeak(curPage) }
     return START_STICKY
   }
-  override fun onDestroy() { scope.cancel(); runCatching { ms?.isActive = false; ms?.release() }; runCatching { if (wl?.isHeld == true) wl?.release() }; super.onDestroy() }
+  override fun onDestroy() { scope.cancel(); runCatching { sharedTts?.stop(); sharedTts?.shutdown() }; sharedTts = null; ttsReady = false; runCatching { ms?.isActive = false; ms?.release() }; runCatching { if (wl?.isHeld == true) wl?.release() }; super.onDestroy() }
   companion object {
     var sharedTts: TextToSpeech? = null; var ttsReady = false
     private val _playing = MutableStateFlow(false); val playing: StateFlow<Boolean> = _playing
