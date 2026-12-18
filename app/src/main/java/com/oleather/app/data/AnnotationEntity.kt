@@ -1,10 +1,22 @@
 package com.oleather.app.data
+
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
-@Entity(tableName = "annotations") data class AnnotationEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val bookUri: String, val page: Int, val selectedText: String, val note: String = "", val colorArgb: Long = 0xFFFFEB3B, val createdAt: Long = System.currentTimeMillis())
-@Dao interface AnnotationDao {
-  @Query("SELECT * FROM annotations WHERE bookUri = :uri ORDER BY page ASC, createdAt DESC") fun observeForBook(uri: String): Flow<List<AnnotationEntity>>
-  @Insert suspend fun insert(item: AnnotationEntity)
-  @Update suspend fun update(item: AnnotationEntity)
-  @Delete suspend fun delete(item: AnnotationEntity)
+
+@Entity(tableName = "annotations", indices = [Index("bookUri")])
+data class AnnotationEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val bookUri: String, val page: Int, val selectedText: String, val note: String = "", val colorArgb: Long = 0xFFFFEB3B, val createdAt: Long = System.currentTimeMillis())
+
+@Dao
+interface AnnotationDao {
+    @Query("SELECT * FROM annotations WHERE bookUri = :uri ORDER BY page ASC, createdAt DESC")
+    fun observeForBook(uri: String): Flow<List<AnnotationEntity>>
+
+    @Insert
+    suspend fun insert(item: AnnotationEntity)
+
+    @Update
+    suspend fun update(item: AnnotationEntity)
+
+    @Delete
+    suspend fun delete(item: AnnotationEntity)
 }
