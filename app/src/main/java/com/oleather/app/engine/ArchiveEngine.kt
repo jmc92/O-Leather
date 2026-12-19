@@ -97,6 +97,22 @@ internal object ArchiveEngine {
 
     internal fun loadHtmlZip(ctx: Context, uri: Uri): LoadedBook {
         MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
+        var isEpub = false
+        runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                ZipInputStream(ins).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        if (e.name.equals("META-INF/container.xml", true)) {
+                            isEpub = true
+                            break
+                        }
+                        e = zis.nextEntry
+                    }
+                }
+            }
+        }
+        if (isEpub) return EpubParser.loadEpub(ctx, uri)
         val files = LinkedHashMap<String, ByteArray>()
         var totZip = 0L
         ctx.contentResolver.openInputStream(uri)?.use { ins ->

@@ -69,10 +69,33 @@ object PdfReflowEngine {
     private val pageCountCache = android.util.LruCache<String, Int>(16)
     private val lock = Any()
     private val nativeLock = Any()
-    private var openUri: String? = null;
+    private var openUri: String? = null
     private var openDoc: PDDocument? = null
+    private var nativeUri: String? = null
+    private var nativePfd: android.os.ParcelFileDescriptor? = null
+    private var nativeRen: PdfRenderer? = null
     fun closeDocument() {
         synchronized(lock) { runCatching { openDoc?.close() }; openDoc = null; openUri = null; cache.evictAll() }
+        synchronized(nativeLock) { runCatching { nativeRen?.close() }; runCatching { nativePfd?.close() }; nativeRen = null; nativePfd = null; nativeUri = null }
+    }
+
+    private fun rendererFor(ctx: Context, uri: Uri): PdfRenderer? {
+        if (nativeUri == uri.toString() && nativeRen != null) return nativeRen
+        runCatching { nativeRen?.close() }
+        runCatching { nativePfd?.close() }
+        nativeRen = null
+        nativePfd = null
+        nativeUri = null
+        val pfd = runCatching { ctx.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+                ?: return null
+        val ren = runCatching { PdfRenderer(pfd) }.getOrNull()
+        if (ren == null) {
+            runCatching { pfd.close() }; return null
+        }
+        nativePfd = pfd
+        nativeRen = ren
+        nativeUri = uri.toString()
+        return ren
     }
 
     internal fun <T> withDocument(ctx: Context, uri: Uri, block: (PDDocument) -> T): T? = synchronized(lock) {
@@ -298,55 +321,27 @@ object PdfReflowEngine {
         return ReflowPage(page1, blocks, false)
     }
 
-    private fun trimMargins(b: Bitmap): Bitmap {
-        val w = b.width;
-        val h = b.height;
-        var x0 = w;
-        var y0 = h;
-        var x1 = 0;
-        var y1 = 0
-        val row = IntArray(w); for (y in 0 until h step 8) {
-            b.getPixels(row, 0, w, 0, y, w, 1); for (x in 0 until w step 8) {
-                val c = row[x]; if ((c shr 16 and 0xff) < 245 || (c shr 8 and 0xff) < 245 || (c and 0xff) < 245) {
-                    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
-                }
-            }
-        }
-        if (x1 - x0 < w / 3 || y1 - y0 < h / 3) return b
-        val l = (x0 - 36).coerceAtLeast(0);
-        val t = (y0 - 28).coerceAtLeast(0);
-        val r = (x1 + 42).coerceAtMost(w);
-        val bt = (y1 + 28).coerceAtMost(h)
-        return Bitmap.createBitmap(b, l, t, r - l, bt - t).also { if (it !== b) b.recycle() }
-    }
-
     fun renderNativeWindow(ctx: Context, uri: Uri, centerPage1: Int, targetW: Int = 1080): LoadedBook = synchronized(nativeLock) {
-        val tag = if (targetW > 1200) "|HD|" else "|N|";
-        val k = uri.toString() + tag + centerPage1; cache.get(k)?.let {
-        val ct = pageCountCache.get(uri.toString())
-                ?: 1; if (ct > 1) return@synchronized LoadedBook(ct, listOf(it))
-    }
-        var total = 1;
-        var out: ReflowPage? = null
-        runCatching {
-            ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                PdfRenderer(pfd).use { r ->
-                    total = r.pageCount.coerceAtLeast(1); pageCountCache.put(uri.toString(), total);
-                    val p = centerPage1.coerceIn(1, total)
-                    r.openPage(p - 1).use { pg ->
-                        val rw = targetW.coerceIn(1, 2160);
-                        val rh = (rw.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceIn(1, 4096);
-                        val rawB = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888);
-                        var b: Bitmap? = null; try {
-                        rawB.eraseColor(Color.WHITE); pg.render(rawB, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); b = trimMargins(rawB); out = ReflowPage(p, listOf(ContentBlock.Illustration(b)), true).also { cache.put(uri.toString() + tag + p, it) }
-                    } finally {
-                        if (b !== rawB && !rawB.isRecycled) rawB.recycle()
-                    }
-                    }
-                }
-            }
-        }.onFailure { out = ReflowPage(1, listOf(ContentBlock.Paragraph("Unable to open PDF (file is empty or corrupted).")), true) }
-        LoadedBook(total, listOfNotNull(out))
+        val tag = if (targetW > 1200) "|HD|" else "|N|"
+        val k = uri.toString() + tag + centerPage1
+        cache.get(k)?.let {
+            val ct = pageCountCache.get(uri.toString()) ?: 1
+            if (ct > 1) return@synchronized LoadedBook(ct, listOf(it))
+        }
+        val r = rendererFor(ctx, uri)
+                ?: return@synchronized LoadedBook(1, listOf(ReflowPage(1, listOf(ContentBlock.Paragraph("Unable to open PDF (file is empty or corrupted).")), true)))
+        val total = r.pageCount.coerceAtLeast(1)
+        pageCountCache.put(uri.toString(), total)
+        val p = centerPage1.coerceIn(1, total)
+        val out = r.openPage(p - 1).use { pg ->
+            val rw = targetW.coerceIn(1, 2160)
+            val rh = (rw.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceIn(1, 4096)
+            val b = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+            b.eraseColor(Color.WHITE)
+            pg.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            ReflowPage(p, listOf(ContentBlock.Illustration(b)), true).also { cache.put(uri.toString() + tag + p, it) }
+        }
+        return@synchronized LoadedBook(total, listOf(out))
     }
 
     fun renderNativePage(ctx: Context, uri: Uri, page1: Int): ReflowPage = renderNativeWindow(ctx, uri, page1).pages.firstOrNull()

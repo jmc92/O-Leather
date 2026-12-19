@@ -63,7 +63,7 @@ internal object EpubParser {
 
     internal fun parseEpubSpine(ctx: Context, uriStr: String, files: Map<String, ByteArray>, sp: String, onPg: (List<ContentBlock>, List<String>) -> Unit) {
         val raw = findAsset(files, sp) ?: return
-        if (raw.size > 4_000_000) return
+        if (raw.size > 12_000_000) return
         val rawStr = DocumentParsers.decodeText(raw)
         val doc = if (sp.endsWith(".xhtml", true) || rawStr.trimStart().startsWith("<?xml", true)) {
             Jsoup.parse(rawStr, "", Parser.xmlParser())
@@ -232,17 +232,27 @@ internal object EpubParser {
     private fun readZip(ctx: Context, uri: Uri): Map<String, ByteArray> {
         zipCache.get(uri.toString())?.let { return it }
         val files = LinkedHashMap<String, ByteArray>()
-        var totalBytes = 0L
+        var textBytes = 0L
+        var binBytes = 0L
         runCatching {
             ctx.contentResolver.openInputStream(uri)?.use { ins ->
                 ZipInputStream(ins).use { z ->
                     var ent = z.nextEntry
-                    while (ent != null && totalBytes < 36_000_000L) {
+                    while (ent != null) {
                         val rawName = ent.name.replace("\\", "/")
+                        val low = rawName.lowercase()
+                        val isTxt = low.endsWith(".xhtml") || low.endsWith(".html") || low.endsWith(".htm") || low.endsWith(".opf") || low.endsWith(".ncx") || low.endsWith(".xml")
                         if (!ent.isDirectory && !rawName.split("/").any { it == ".." }) {
-                            readBounded(z, 16_000_000L, 36_000_000L - totalBytes)?.let { b ->
-                                totalBytes += b.size
-                                files[normPath("", rawName)] = b
+                            if (isTxt && textBytes < 32_000_000L) {
+                                readBounded(z, 12_000_000L, 32_000_000L - textBytes)?.let { b ->
+                                    textBytes += b.size
+                                    files[normPath("", rawName)] = b
+                                }
+                            } else if (!isTxt && binBytes < 40_000_000L) {
+                                readBounded(z, 16_000_000L, 40_000_000L - binBytes)?.let { b ->
+                                    binBytes += b.size
+                                    files[normPath("", rawName)] = b
+                                }
                             }
                         }
                         ent = z.nextEntry
@@ -273,7 +283,6 @@ internal object EpubParser {
     }
 
     private fun buildLoadedBook(ctx: Context, uriStr: String, files: Map<String, ByteArray>, spineSubset: List<String>, estTotalPages: Int): LoadedBook {
-
         val pages = mutableListOf<ReflowPage>()
         val pm = HashMap<String, Int>()
         for (sp in spineSubset) {
@@ -318,26 +327,6 @@ internal object EpubParser {
             })
         }
         return LoadedBook(maxOf(pages.size, estTotalPages, 1), pages)
-    }
-
-    internal fun loadEpubPreview(ctx: Context, uri: Uri, targetPage: Int): LoadedBook? {
-        var isZip = true
-        runCatching {
-            ctx.contentResolver.openInputStream(uri)?.use { ins ->
-                val b = ByteArray(2)
-                val n = ins.read(b)
-                if (n == 2 && !(b[0] == 0x50.toByte() && b[1] == 0x4B.toByte())) isZip = false
-            }
-        }
-        if (!isZip) return null
-        MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
-        val files = readZip(ctx, uri)
-        val spinePaths = extractSpinePaths(files)
-        if (spinePaths.size <= 3) return null
-        val centerIdx = if (targetPage <= 1) 0 else ((targetPage - 1) / 3).coerceIn(0, spinePaths.lastIndex)
-        val startIdx = (centerIdx - 1).coerceAtLeast(0)
-        val endIdx = (centerIdx + 2).coerceAtMost(spinePaths.lastIndex)
-        return buildLoadedBook(ctx, uri.toString(), files, spinePaths.subList(startIdx, endIdx + 1), maxOf(targetPage, spinePaths.size * 2))
     }
 
     internal fun loadEpubToc(ctx: Context, uri: Uri): List<TocItem> {
@@ -477,6 +466,9 @@ internal object EpubParser {
         MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
         val files = readZip(ctx, uri)
         val spinePaths = extractSpinePaths(files)
-        return buildLoadedBook(ctx, uri.toString(), files, spinePaths, 1).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
+        return buildLoadedBook(ctx, uri.toString(), files, spinePaths, 1).also {
+            MultiFormatEngine.textBookCache.put(uri.toString(), it)
+            zipCache.remove(uri.toString())
+        }
     }
 }

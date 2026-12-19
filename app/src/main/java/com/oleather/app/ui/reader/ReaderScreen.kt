@@ -86,7 +86,7 @@ fun ReaderScreen(book: BookEntity, db: AppDatabase, onBack: () -> Unit) {
                     val out = java.io.ByteArrayOutputStream();
                     val buf = ByteArray(16384);
                     var tot = 0L; while (true) {
-                    val n = ins.read(buf); if (n < 0) break; tot += n; if (tot > 4_000_000L) return@use null; out.write(buf, 0, n)
+                    val n = ins.read(buf); if (n < 0) break; tot += n; if (tot > 32_000_000L) return@use null; out.write(buf, 0, n)
                 }; DocumentParsers.decodeText(out.toByteArray())
                 }
             }.getOrNull().orEmpty(); if (rawHtml.contains("<mark ")) {
@@ -159,7 +159,7 @@ fun ReaderScreen(book: BookEntity, db: AppDatabase, onBack: () -> Unit) {
             val ttsActive = TtsPlaybackService.playing.value && TtsPlaybackService.book?.uri == book.uri; if (!ttsActive && latestRestored && latestPage >= 1) {
             val pVal = latestPage;
             val tVal = latestTotal.coerceAtLeast(pVal); CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { saveMutex.withLock { db.bookDao().updateProgress(book.uri, pVal, tVal, System.currentTimeMillis()) } }
-        }; saveScope.cancel(); EpubParser.clearCache(); PdfReflowEngine.closeDocument(); AdvancedPdfReflowEngine.closeDocument(); MultiFormatEngine.textBookCache.evictAll(); LeatherColors.immersiveHidden = false; (ctx as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).show(androidx.core.view.WindowInsetsCompat.Type.systemBars()); it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); (ctx as? android.app.Activity)?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }; saveScope.cancel(); EpubParser.clearCache(); PageAutoCrop.clearCache(); PdfReflowEngine.closeDocument(); AdvancedPdfReflowEngine.closeDocument(); MultiFormatEngine.textBookCache.evictAll(); LeatherColors.immersiveHidden = false; (ctx as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).show(androidx.core.view.WindowInsetsCompat.Type.systemBars()); it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); (ctx as? android.app.Activity)?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         }
     };
     var titleShow by remember { mutableStateOf(true) }; LaunchedEffect(page, prefs.mode, prefs.titleBanner) { if (prefs.titleBanner && (book.format.equals("EPUB", true) || (prefs.mode == ReaderMode.BOOK && page == 1))) titleShow = true };
@@ -272,11 +272,6 @@ fun ReaderScreen(book: BookEntity, db: AppDatabase, onBack: () -> Unit) {
             }; delay(60)
         }
     };
-        if (fmt == "EPUB" && MultiFormatEngine.textBookCache.get(book.uri) == null) {
-            val prev = withContext(Dispatchers.IO) { EpubParser.loadEpubPreview(ctx, u, targetPg) }; if (prev != null) {
-                loaded = prev
-            }
-        };
         val res = withContext(Dispatchers.IO) { if (prefs.beforeReflow && fmt == "PDF") PdfReflowEngine.renderNativeWindow(ctx, u, targetPg, hdW) else if (prefs.advancedReflow && fmt == "PDF") AdvancedPdfReflowEngine.loadWindow(ctx, u, targetPg) else MultiFormatEngine.load(ctx, book, targetPg) }; if (isPagedFmt && targetPg != page) return@LaunchedEffect; run {
         android.util.Log.i("OL_UI", "set loaded tot=${res.totalPages} sz=${res.pages.size} pg=$page"); loaded = res; fullBookReady = true;
         val isErrPg = res.totalPages == 1 && res.pages.firstOrNull()?.isScannedFallback != true && (total > 1 || book.totalPages > 1); if (!initRestored || isErrPg) return@LaunchedEffect; if (!isReflowFmt && res.totalPages >= 1) {
@@ -345,8 +340,6 @@ fun ReaderScreen(book: BookEntity, db: AppDatabase, onBack: () -> Unit) {
         val f = 1.28f;
         val b = 0.05f; Color(((ink.red - 0.5f) * f + 0.5f + b).coerceIn(0f, 1f), ((ink.green - 0.5f) * f + 0.5f + b).coerceIn(0f, 1f), ((ink.blue - 0.5f) * f + 0.5f + b).coerceIn(0f, 1f), ink.alpha)
     } else ink
-    val livePage by rememberUpdatedState(page);
-    val liveTotal by rememberUpdatedState(total);
     val zoomed = pageZoom > 1.12f
     Box(Modifier.fillMaxSize().background(bg).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).readerRootGestures(book.uri, prefs, page, total, { page = it }, uiHidden, { uiHidden = it }, { uiTick++ }, fanOpen, gearOpen, bmOpen, searchOpen, showJump, zoomOn, pageZoom, { pageZoom = it }, panX, { panX = it }, panY, { panY = it }, dragX, { v -> scope.launch { curlAnim.snapTo(v) } }, { dragAnchorY = it }, listState, scrollState, selActive = selRect != null || allSelected, onCurlRelease = { tgtX, tgtP ->
         scope.launch {

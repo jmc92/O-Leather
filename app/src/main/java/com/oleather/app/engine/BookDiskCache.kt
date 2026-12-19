@@ -50,7 +50,7 @@ internal object BookDiskCache {
     }
 
     private fun fileFor(ctx: Context, book: BookEntity): File {
-        val dig = MessageDigest.getInstance("SHA-256").digest((book.uri + "|v36|" + book.format).toByteArray())
+        val dig = MessageDigest.getInstance("SHA-256").digest((book.uri + "|v37|" + book.format).toByteArray())
         val chars = CharArray(dig.size * 2)
         for (i in dig.indices) {
             val v = dig[i].toInt() and 0xff

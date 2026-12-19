@@ -139,7 +139,7 @@ fun LibraryScreen(db: AppDatabase, onOpenBook: (BookEntity) -> Unit) {
                                     }
                                 }
                                 }
-                            }; (ub + saf).distinctBy { it.name.lowercase() }
+                            }; (ub + saf).distinctBy { it.uri }
                         }; scanning = false; scanStatus = "Scan complete: found ${res.size} compatible files"; if (res.isNotEmpty()) discovered = res
                     }
                     }, Modifier.height(btnH))

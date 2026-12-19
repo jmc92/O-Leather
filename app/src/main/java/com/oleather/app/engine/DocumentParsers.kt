@@ -15,7 +15,6 @@ import org.jsoup.parser.Parser
 internal object DocumentParsers {
     private const val MAX_FILE_BYTES = 32_000_000L
     private const val MAX_ZIP_ENTRY_BYTES = 16_000_000L
-    private const val MAX_ZIP_TOTAL_BYTES = 36_000_000L
 
     private fun hasTraversal(n: String): Boolean =
             n.replace('\\', '/').split('/').any { it == ".." }
@@ -36,17 +35,25 @@ internal object DocumentParsers {
 
     private fun readZip(ctx: Context, uri: Uri): Map<String, ByteArray>? {
         val files = LinkedHashMap<String, ByteArray>()
-        var total = 0L
+        var textBytes = 0L
+        var binBytes = 0L
         ctx.contentResolver.openInputStream(uri)?.use { ins ->
             ZipInputStream(ins).use { z ->
                 var ent = z.nextEntry
                 while (ent != null) {
                     val norm = ent.name.replace('\\', '/')
                     if (!ent.isDirectory && !hasTraversal(norm) && !norm.startsWith('/')) {
-                        val b = readBounded(z, MAX_ZIP_ENTRY_BYTES) ?: return null
-                        total += b.size
-                        if (total > MAX_ZIP_TOTAL_BYTES) return null
-                        files[norm] = b
+                        if (norm.endsWith(".xml", true)) {
+                            val b = readBounded(z, MAX_ZIP_ENTRY_BYTES) ?: return null
+                            textBytes += b.size
+                            if (textBytes > MAX_FILE_BYTES) return null
+                            files[norm] = b
+                        } else if (binBytes < 40_000_000L) {
+                            readBounded(z, 40_000_000L - binBytes)?.let { b ->
+                                binBytes += b.size
+                                files[norm] = b
+                            }
+                        }
                     }
                     z.closeEntry()
                     ent = z.nextEntry

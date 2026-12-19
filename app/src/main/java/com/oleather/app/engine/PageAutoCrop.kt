@@ -5,6 +5,9 @@ import android.util.LruCache
 
 internal object PageAutoCrop {
     private val cache = LruCache<String, Bitmap>(6)
+    internal fun clearCache() {
+        cache.evictAll()
+    }
 
     fun crop(src: Bitmap): Bitmap {
         if (src.isRecycled) return src
