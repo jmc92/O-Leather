@@ -1,0 +1,5 @@
+- Faster PDF rendering via persistent PdfRenderer reuse
+- Improved offline dictionary with zero-RAM binary search and lemmatization
+- Reduced EPUB binary memory ceiling to 40 MB and added zipCache eviction
+- Added header-only EPUB detection for .zip files and split .docx/.odt media caps
+- Fixed EPUB truncated pages, duplicate folder scan filtering, and bitmap cache leaks
