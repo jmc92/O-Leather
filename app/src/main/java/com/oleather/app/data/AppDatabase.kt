@@ -8,15 +8,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-        entities = [
-            BookEntity::class,
-            WatchedFolderEntity::class,
-            BookmarkEntity::class,
-            AnnotationEntity::class,
-            CollectionBgEntity::class
-        ],
-        version = 7,
-        exportSchema = false
+    entities = [BookEntity::class, WatchedFolderEntity::class, BookmarkEntity::class, AnnotationEntity::class, CollectionBgEntity::class],
+    version = 7,
+    exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
@@ -67,14 +61,14 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var inst: AppDatabase? = null
 
-        fun get(ctx: Context): AppDatabase =
-                inst ?: synchronized(this) {
-                    inst
-                            ?: Room.databaseBuilder(ctx.applicationContext, AppDatabase::class.java, "oleather.db")
-                                    .addMigrations(M1_2, M2_3, M3_4, M4_5, M5_6, M6_7)
-                                    .fallbackToDestructiveMigrationOnDowngrade()
-                                    .build()
-                                    .also { inst = it }
-                }
+        fun get(ctx: Context): AppDatabase = inst ?: synchronized(this) {
+            inst ?: Room.databaseBuilder(
+                ctx.applicationContext, AppDatabase::class.java, "oleather.db"
+            )
+                .addMigrations(M1_2, M2_3, M3_4, M4_5, M5_6, M6_7)
+                .fallbackToDestructiveMigrationOnDowngrade()
+                .build()
+                .also { inst = it }
+        }
     }
 }

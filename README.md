@@ -16,8 +16,8 @@ Install and update O-Leather directly from GitHub Releases using Obtainium—no 
 2. Download the latest .APK file under **Assets** and open it to install.
 
 ## Supported Formats
-- **Books & Documents:** PDF (No Reflow, Standard Reflow, Advanced Reflow), EPUB, FB2, MOBI, AZW3, DOCX, ODT, RTF, TXT, MD, HTML (Limited DJVU/Junrar support, barely worth mentioning)
-- **Comics & Archives:** CBZ, CB7
+- **Books & Documents:** PDF (Raw, Standard, and Advanced Reflow), EPUB, FB2, MOBI, AZW3, AZW, PRC, DOCX, DOC, ODT, RTF, TXT, MD, HTML, MHTML/MHT, DJVU, SQLite (DB / SQLITE3)
+- **Comics & Archives:** CBZ, CBR (RAR4 / RAR5), CB7, Nested Multi-Zip Archives
 
 ## Privacy & Network Usage
 O-Leather never collects any data, telemetry, or analytics, and never connects to the internet unless you choose to run a Public Domain book search (which queries Project Gutenberg, the Internet Archive, and Open Library directly).

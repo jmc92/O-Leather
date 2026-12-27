@@ -11,34 +11,35 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.room.withTransaction
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
 
 object LibraryBackupManager {
     private val sharing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private data class ExistingBook(
-            val currentPage: Int,
-            val lastOpened: Long,
-            val collectionName: String,
-            val title: String
+        val currentPage: Int, val lastOpened: Long, val collectionName: String, val title: String
     )
 
     private fun isSafeUri(ctx: Context, raw: String): Boolean {
         if (raw.isBlank()) {
             return false
         }
-        val u = Uri.parse(raw)
+        val u = raw.toUri()
         if (u.scheme == "content") {
-            return u.authority == "media" || android.provider.DocumentsContract.isTreeUri(u) || android.provider.DocumentsContract.isDocumentUri(ctx, u)
+            return u.authority == "media" || android.provider.DocumentsContract.isTreeUri(u) || android.provider.DocumentsContract.isDocumentUri(
+                ctx, u
+            )
         }
         if (u.scheme == "file") {
             val path = u.path ?: return false
@@ -65,6 +66,7 @@ object LibraryBackupManager {
                                 Cursor.FIELD_TYPE_INTEGER -> o.put(k, c.getLong(i))
                                 Cursor.FIELD_TYPE_FLOAT -> o.put(k, c.getDouble(i))
                                 Cursor.FIELD_TYPE_STRING -> o.put(k, c.getString(i))
+                                Cursor.FIELD_TYPE_BLOB, Cursor.FIELD_TYPE_NULL -> Unit
                             }
                         }
                         arr.put(o)
@@ -90,17 +92,16 @@ object LibraryBackupManager {
             stats[0] = bArr.length()
             stats[1] = bmArr.length()
         }
-        return JSONObject()
-                .put("app", "O-Leather")
-                .put("version", 2)
-                .put("exportedAt", System.currentTimeMillis())
-                .put("settings", sObj)
-                .put("books", bArr)
-                .put("folders", fArr)
-                .put("bookmarks", bmArr)
-                .put("annotations", anArr)
-                .put("collection_bgs", cbArr)
-                .toString()
+        return JSONObject().put("app", "O-Leather")
+            .put("version", 2)
+            .put("exportedAt", System.currentTimeMillis())
+            .put("settings", sObj)
+            .put("books", bArr)
+            .put("folders", fArr)
+            .put("bookmarks", bmArr)
+            .put("annotations", anArr)
+            .put("collection_bgs", cbArr)
+            .toString()
     }
 
     fun exportToUri(ctx: Context, db: AppDatabase, uri: Uri): String {
@@ -123,13 +124,14 @@ object LibraryBackupManager {
                 return
             }
             val col = MediaStore.Files.getContentUri("external")
-            val sel = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+            val sel =
+                "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
             val existing = ctx.contentResolver.query(
-                    col,
-                    arrayOf(MediaStore.MediaColumns._ID),
-                    sel,
-                    arrayOf("oleather_autobackup.json", "%OBooks%"),
-                    null
+                col,
+                arrayOf(MediaStore.MediaColumns._ID),
+                sel,
+                arrayOf("oleather_autobackup.json", "%OBooks%"),
+                null
             )?.use { c ->
                 if (c.moveToFirst()) {
                     ContentUris.withAppendedId(col, c.getLong(0))
@@ -137,21 +139,18 @@ object LibraryBackupManager {
                     null
                 }
             }
-            val target = existing ?: ctx.contentResolver.insert(
-                    col,
-                    ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, "oleather_autobackup.json")
-                        put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/OBooks")
-                    }
-            )
+            val target = existing ?: ctx.contentResolver.insert(col, ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "oleather_autobackup.json")
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/OBooks")
+            })
             target?.let { u ->
                 ctx.contentResolver.openOutputStream(u, "wt")?.use { it.write(bytes) }
             }
         }
     }
 
-    private fun readBounded(ins: InputStream, max: Long): ByteArray {
+    private fun readBounded(ins: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(16384)
         var tot = 0L
@@ -161,7 +160,7 @@ object LibraryBackupManager {
                 break
             }
             tot += n
-            if (tot > max) {
+            if (tot > 32_000_000L) {
                 error("Backup exceeds 32 MB limit")
             }
             out.write(buf, 0, n)
@@ -172,32 +171,33 @@ object LibraryBackupManager {
     suspend fun importFromUri(ctx: Context, db: AppDatabase, uri: Uri): String {
         return runCatching {
             val ins = ctx.contentResolver.openInputStream(uri) ?: error("Cannot read file")
-            val txt = ins.use { String(readBounded(it, 32_000_000L)) }
+            val txt = ins.use { String(readBounded(it)) }
             val root = JSONObject(txt)
             if (root.optString("app") != "O-Leather" || root.optInt("version", 0) !in 1..2) {
                 error("Invalid or unsupported O-Leather backup file")
             }
             val floatKeys = setOf("fsize", "space", "ttsrate", "ttspitch", "lib_scale")
             root.optJSONObject("settings")?.let { sObj ->
-                val ed = ctx.getSharedPreferences("oleather_prefs", Context.MODE_PRIVATE).edit()
-                val it = sObj.keys()
-                while (it.hasNext()) {
-                    val k = it.next()
-                    when (val v = sObj.get(k)) {
-                        is Boolean -> ed.putBoolean(k, v)
-                        is Number -> {
-                            if (k in floatKeys) {
-                                ed.putFloat(k, v.toFloat())
-                            } else if (v is Long || v.toLong() !in Int.MIN_VALUE..Int.MAX_VALUE) {
-                                ed.putLong(k, v.toLong())
-                            } else {
-                                ed.putInt(k, v.toInt())
+                ctx.getSharedPreferences("oleather_prefs", Context.MODE_PRIVATE).edit {
+                    val it = sObj.keys()
+                    while (it.hasNext()) {
+                        val k = it.next()
+                        when (val v = sObj.get(k)) {
+                            is Boolean -> putBoolean(k, v)
+                            is Number -> {
+                                if (k in floatKeys) {
+                                    putFloat(k, v.toFloat())
+                                } else if (v is Long || v.toLong() !in Int.MIN_VALUE..Int.MAX_VALUE) {
+                                    putLong(k, v.toLong())
+                                } else {
+                                    putInt(k, v.toInt())
+                                }
                             }
+
+                            is String -> putString(k, v)
                         }
-                        is String -> ed.putString(k, v)
                     }
                 }
-                ed.apply()
             }
             val bArr = root.optJSONArray("books") ?: JSONArray()
             val books = (0 until bArr.length()).mapNotNull { i ->
@@ -209,14 +209,14 @@ object LibraryBackupManager {
                     null
                 } else {
                     BookEntity(
-                            u,
-                            t,
-                            f,
-                            o.optString("folderName", "Imports"),
-                            o.optInt("currentPage", 1).coerceAtLeast(1),
-                            o.optInt("totalPages", 1).coerceAtLeast(1),
-                            o.optLong("lastOpened", 0L),
-                            o.optString("collectionName", "")
+                        u,
+                        t,
+                        f,
+                        o.optString("folderName", "Imports"),
+                        o.optInt("currentPage", 1).coerceAtLeast(1),
+                        o.optInt("totalPages", 1).coerceAtLeast(1),
+                        o.optLong("lastOpened", 0L),
+                        o.optString("collectionName", "")
                     )
                 }
             }
@@ -229,27 +229,28 @@ object LibraryBackupManager {
                 val sq = db.openHelper.readableDatabase
                 val exBooks = HashMap<String, ExistingBook>()
                 runCatching {
-                    sq.query("SELECT uri,currentPage,lastOpened,collectionName,title FROM books").use { c ->
-                        while (c.moveToNext()) {
-                            exBooks[c.getString(0)] = ExistingBook(
+                    sq.query("SELECT uri,currentPage,lastOpened,collectionName,title FROM books")
+                        .use { c ->
+                            while (c.moveToNext()) {
+                                exBooks[c.getString(0)] = ExistingBook(
                                     c.getInt(1),
                                     c.getLong(2),
                                     c.getString(3) ?: "",
                                     c.getString(4) ?: ""
-                            )
+                                )
+                            }
                         }
-                    }
                 }
                 if (books.isNotEmpty()) {
                     db.bookDao().insertAll(books)
                 }
                 for (b in books) {
                     val ex = exBooks[b.uri] ?: continue
-                    val newer = b.lastOpened > ex.lastOpened ||
-                            (b.lastOpened == ex.lastOpened && b.currentPage > ex.currentPage) ||
-                            (ex.currentPage <= 1 && b.currentPage > 1)
+                    val newer =
+                        b.lastOpened > ex.lastOpened || (b.lastOpened == ex.lastOpened && b.currentPage > ex.currentPage) || (ex.currentPage <= 1 && b.currentPage > 1)
                     if (newer) {
-                        db.bookDao().updateProgress(b.uri, b.currentPage, b.totalPages, b.lastOpened)
+                        db.bookDao()
+                            .updateProgress(b.uri, b.currentPage, b.totalPages, b.lastOpened)
                     }
                     if (ex.collectionName.isBlank() && b.collectionName.isNotBlank()) {
                         db.bookDao().setCollection(listOf(b.uri), b.collectionName)
@@ -263,7 +264,7 @@ object LibraryBackupManager {
                     val tu = o.optString("treeUri")
                     if (isSafeUri(ctx, tu)) {
                         db.bookDao().upsertFolder(
-                                WatchedFolderEntity(tu, o.optString("displayName", "Folder"))
+                            WatchedFolderEntity(tu, o.optString("displayName", "Folder"))
                         )
                     }
                 }
@@ -285,12 +286,12 @@ object LibraryBackupManager {
                     if (isSafeUri(ctx, bUri) && pg >= 1 && exBm.add("$bUri|$pg|$lbl")) {
                         restoredBm++
                         db.bookmarkDao().insert(
-                                BookmarkEntity(
-                                        bookUri = bUri,
-                                        page = pg,
-                                        label = lbl,
-                                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                                )
+                            BookmarkEntity(
+                                bookUri = bUri,
+                                page = pg,
+                                label = lbl,
+                                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                            )
                         )
                     }
                 }
@@ -311,16 +312,19 @@ object LibraryBackupManager {
                     val pg = o.optInt("page", 0)
                     val selTxt = o.optString("selectedText")
                     val nt = o.optString("note")
-                    if (isSafeUri(ctx, bUri) && pg >= 1 && selTxt.isNotEmpty() && exAn.add("$bUri|$pg|$selTxt|$nt")) {
+                    if (isSafeUri(
+                            ctx, bUri
+                        ) && pg >= 1 && selTxt.isNotEmpty() && exAn.add("$bUri|$pg|$selTxt|$nt")
+                    ) {
                         db.annotationDao().insert(
-                                AnnotationEntity(
-                                        bookUri = bUri,
-                                        page = pg,
-                                        selectedText = selTxt,
-                                        note = nt,
-                                        colorArgb = o.optLong("colorArgb", 0xFFFFEB3BL),
-                                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                                )
+                            AnnotationEntity(
+                                bookUri = bUri,
+                                page = pg,
+                                selectedText = selTxt,
+                                note = nt,
+                                colorArgb = o.optLong("colorArgb", 0xFFFFEB3BL),
+                                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                            )
                         )
                     }
                 }
@@ -350,7 +354,8 @@ object LibraryBackupManager {
                     val tmp = File(dir, "oleather_backup.tmp")
                     tmp.writeText(buildJson(ctx, AppDatabase.get(ctx)))
                     if (!tmp.renameTo(f)) {
-                        tmp.copyTo(f, overwrite = true); tmp.delete()
+                        tmp.copyTo(f, overwrite = true)
+                        tmp.delete()
                     }
                     FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
                 }
@@ -368,7 +373,7 @@ object LibraryBackupManager {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         val chooser = Intent.createChooser(send, "Share Backup")
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         ctx.startActivity(chooser)
                     } catch (_: ActivityNotFoundException) {
                         Toast.makeText(ctx, "No share app available", Toast.LENGTH_SHORT).show()

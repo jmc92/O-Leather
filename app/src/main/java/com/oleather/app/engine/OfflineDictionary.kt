@@ -11,31 +11,82 @@ object OfflineDictionary {
     private val hitCache = LruCache<String, String>(64)
     private val edgeTrim = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
     private val irregulars = mapOf(
-            "children" to "child", "men" to "man", "women" to "woman",
-            "feet" to "foot", "teeth" to "tooth", "geese" to "goose",
-            "mice" to "mouse", "people" to "person", "leaves" to "leaf",
-            "lives" to "life", "knives" to "knife", "wives" to "wife",
-            "wolves" to "wolf", "thieves" to "thief", "halves" to "half",
-            "went" to "go", "gone" to "go", "was" to "be", "were" to "be",
-            "been" to "be", "had" to "have", "has" to "have",
-            "did" to "do", "done" to "do", "said" to "say",
-            "made" to "make", "knew" to "know", "known" to "know",
-            "thought" to "think", "took" to "take", "taken" to "take",
-            "saw" to "see", "seen" to "see", "came" to "come",
-            "gave" to "give", "given" to "give", "found" to "find",
-            "told" to "tell", "felt" to "feel", "left" to "leave",
-            "brought" to "bring", "began" to "begin", "begun" to "begin",
-            "kept" to "keep", "held" to "hold", "wrote" to "write",
-            "written" to "write", "stood" to "stand", "heard" to "hear",
-            "let" to "let", "meant" to "mean", "met" to "meet",
-            "ran" to "run", "paid" to "pay", "sat" to "sit",
-            "spoke" to "speak", "spoken" to "speak", "led" to "lead",
-            "grew" to "grow", "grown" to "grow", "fell" to "fall",
-            "fallen" to "fall", "sent" to "send", "built" to "build",
-            "spent" to "spend", "caught" to "catch", "taught" to "teach",
-            "bought" to "buy", "fought" to "fight", "sought" to "seek",
-            "better" to "good", "best" to "good", "worse" to "bad",
-            "worst" to "bad", "further" to "far", "furthest" to "far"
+        "children" to "child",
+        "men" to "man",
+        "women" to "woman",
+        "feet" to "foot",
+        "teeth" to "tooth",
+        "geese" to "goose",
+        "mice" to "mouse",
+        "people" to "person",
+        "leaves" to "leaf",
+        "lives" to "life",
+        "knives" to "knife",
+        "wives" to "wife",
+        "wolves" to "wolf",
+        "thieves" to "thief",
+        "halves" to "half",
+        "went" to "go",
+        "gone" to "go",
+        "was" to "be",
+        "were" to "be",
+        "been" to "be",
+        "had" to "have",
+        "has" to "have",
+        "did" to "do",
+        "done" to "do",
+        "said" to "say",
+        "made" to "make",
+        "knew" to "know",
+        "known" to "know",
+        "thought" to "think",
+        "took" to "take",
+        "taken" to "take",
+        "saw" to "see",
+        "seen" to "see",
+        "came" to "come",
+        "gave" to "give",
+        "given" to "give",
+        "found" to "find",
+        "told" to "tell",
+        "felt" to "feel",
+        "left" to "leave",
+        "brought" to "bring",
+        "began" to "begin",
+        "begun" to "begin",
+        "kept" to "keep",
+        "held" to "hold",
+        "wrote" to "write",
+        "written" to "write",
+        "stood" to "stand",
+        "heard" to "hear",
+        "let" to "let",
+        "meant" to "mean",
+        "met" to "meet",
+        "ran" to "run",
+        "paid" to "pay",
+        "sat" to "sit",
+        "spoke" to "speak",
+        "spoken" to "speak",
+        "led" to "lead",
+        "grew" to "grow",
+        "grown" to "grow",
+        "fell" to "fall",
+        "fallen" to "fall",
+        "sent" to "send",
+        "built" to "build",
+        "spent" to "spend",
+        "caught" to "catch",
+        "taught" to "teach",
+        "bought" to "buy",
+        "fought" to "fight",
+        "sought" to "seek",
+        "better" to "good",
+        "best" to "good",
+        "worse" to "bad",
+        "worst" to "bad",
+        "further" to "far",
+        "furthest" to "far"
     )
 
     private fun compareUnsignedUtf8(a: ByteArray, b: ByteArray): Int {
@@ -48,7 +99,10 @@ object OfflineDictionary {
         return a.size - b.size
     }
 
-    private fun readLineAt(ch: FileChannel, base: Long, end: Long, pos: Long): Triple<Long, Long, String>? {
+    // Seeks backward to the nearest newline and reads one full TSV record from the uncompressed asset
+    private fun readLineAt(
+        ch: FileChannel, base: Long, end: Long, pos: Long
+    ): Triple<Long, Long, String>? {
         if (pos < base || pos >= end) return null
         val chunk = 4096
         var lineStart = pos
@@ -63,7 +117,8 @@ object OfflineDictionary {
             var foundNl = -1
             for (i in len - 1 downTo 0) {
                 if (arr[i] == 10.toByte()) {
-                    foundNl = i; break
+                    foundNl = i
+                    break
                 }
             }
             if (foundNl >= 0) {
@@ -85,7 +140,8 @@ object OfflineDictionary {
             var nlIdx = -1
             for (i in 0 until n) {
                 if (arr[i] == 10.toByte()) {
-                    nlIdx = i; break
+                    nlIdx = i
+                    break
                 }
             }
             if (nlIdx >= 0) {
@@ -101,6 +157,7 @@ object OfflineDictionary {
         return Triple(lineStart, cursor, text)
     }
 
+    // Binary-searches offline_dict.tsv directly on disk via FileChannel so we never load the dictionary into RAM
     private fun binaryLookup(ctx: Context, key: String): String? {
         hitCache.get(key)?.let { return it }
         val targetBytes = key.toByteArray(Charsets.UTF_8)
@@ -118,7 +175,9 @@ object OfflineDictionary {
                         val lineInfo = readLineAt(ch, base, end, mid) ?: break
                         val (lStart, lNext, line) = lineInfo
                         val tab = line.indexOf("\t")
-                        val wBytes = (if (tab > 0) line.substring(0, tab) else line).toByteArray(Charsets.UTF_8)
+                        val wBytes = (if (tab > 0) line.substring(
+                            0, tab
+                        ) else line).toByteArray(Charsets.UTF_8)
                         val cmp = compareUnsignedUtf8(wBytes, targetBytes)
                         if (cmp == 0 && tab > 0) {
                             return@use line.substring(tab + 1).trim()
@@ -165,10 +224,12 @@ object OfflineDictionary {
         }
         if (w.endsWith("ly") && w.length > 4) add(w.dropLast(2))
         if (w.endsWith("er") && w.length > 4) {
-            add(w.dropLast(2)); add(w.dropLast(1))
+            add(w.dropLast(2))
+            add(w.dropLast(1))
         }
         if (w.endsWith("est") && w.length > 5) {
-            add(w.dropLast(3)); add(w.dropLast(2))
+            add(w.dropLast(3))
+            add(w.dropLast(2))
         }
         if (w.endsWith("ness") && w.length > 6) add(w.dropLast(4))
         if (w.endsWith("ment") && w.length > 6) add(w.dropLast(4))
@@ -190,9 +251,17 @@ object OfflineDictionary {
         val cleaned = raw.trim().replace(edgeTrim, "")
         if (cleaned.isEmpty()) return null
         lookupSingle(ctx, cleaned)?.let { return it }
-        val parts = cleaned.split(Regex("\\s+")).map { it.replace(edgeTrim, "") }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(4)
+        val parts = cleaned.split(Regex("\\s+"))
+            .map { it.replace(edgeTrim, "") }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .take(4)
         if (parts.size <= 1) return null
-        val hits = parts.mapNotNull { part -> lookupSingle(ctx, part)?.let { def -> "• ${part.lowercase()}: $def" } }
+        val hits = parts.mapNotNull { part ->
+            lookupSingle(
+                ctx, part
+            )?.let { def -> "• ${part.lowercase()}: $def" }
+        }
         return hits.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 }

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
+import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -12,7 +13,51 @@ import java.nio.ByteBuffer
 import java.util.zip.ZipInputStream
 
 object SafScanner {
-    private val EXTS = setOf("PDF", "EPUB", "TXT", "CBZ", "FB2", "DOCX", "MD", "HTML", "HTM", "MOBI", "AZW3", "RTF", "ODT", "CB7", "DJVU", "IMAGES", "ZIP")
+    private val EXTS = setOf(
+        "PDF",
+        "EPUB",
+        "TXT",
+        "CBZ",
+        "CBR",
+        "FB2",
+        "DOCX",
+        "MD",
+        "HTML",
+        "HTM",
+        "MOBI",
+        "AZW3",
+        "RTF",
+        "ODT",
+        "CB7",
+        "DJVU",
+        "EPUB3",
+        "AZW",
+        "PRC",
+        "DOC",
+        "SQLITE3",
+        "SQLITE",
+        "DB",
+        "MHTML",
+        "MHT",
+        "IMAGES",
+        "ZIP"
+    )
+
+    private fun normExt(rawExt: String, name: String): String = when (rawExt) {
+        "EPUB3" -> "EPUB"
+        "MHT" -> "MHTML"
+        "SQLITE", "DB" -> "SQLITE3"
+        "IMAGES" -> if (name.contains("kindle", true) || name.contains(
+                "kf8", true
+            )
+        ) "MOBI" else "EPUB"
+
+        else -> rawExt
+    }
+
+    private fun cleanTitle(name: String): String = name.substringBeforeLast(".")
+        .replace(Regex("\\.(epub|iso|mobi|azw3?|prc|doc|mhtml?)$", RegexOption.IGNORE_CASE), "")
+
     private fun isSafeUri(ctx: Context, uri: Uri): Boolean {
         if (uri.scheme == "content") {
             return true
@@ -28,8 +73,10 @@ object SafScanner {
         return false
     }
 
-    fun scanFolders(ctx: Context, trees: List<String>, existing: Set<String>): List<DiscoveredBook> {
-        return trees.flatMap { t -> scanTree(ctx, Uri.parse(t), existing) }
+    fun scanFolders(
+        ctx: Context, trees: List<String>, existing: Set<String>
+    ): List<DiscoveredBook> {
+        return trees.flatMap { t -> scanTree(ctx, t.toUri(), existing) }
     }
 
     private fun scanTree(ctx: Context, treeUri: Uri, existing: Set<String>): List<DiscoveredBook> {
@@ -40,9 +87,9 @@ object SafScanner {
             val q = ArrayDeque<String>()
             q.add(rootId)
             val cols = arrayOf(
-                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
             )
             while (q.isNotEmpty()) {
                 val pid = q.removeFirst()
@@ -60,16 +107,9 @@ object SafScanner {
                         if (rawExt !in EXTS) {
                             continue
                         }
-                        val ext = if (rawExt == "IMAGES") {
-                            if (name.contains("kindle", true) || name.contains("kf8", true)) {
-                                "MOBI"
-                            } else {
-                                "EPUB"
-                            }
-                        } else {
-                            rawExt
-                        }
-                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString()
+                        val ext = normExt(rawExt, name)
+                        val docUri =
+                            DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString()
                         out.add(DiscoveredBook(docUri, name, ext, folder, docUri in existing))
                     }
                 }
@@ -105,13 +145,16 @@ object SafScanner {
             }
             if (ext == "TXT") {
                 val head = String(bytes, Charsets.UTF_8)
-                val tm = Regex("^Title:\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
-                        .find(head)?.groupValues?.get(1)?.trim()
+                val tm = Regex(
+                    "^Title:\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
+                ).find(head)?.groupValues?.get(1)?.trim()
                 if (!tm.isNullOrEmpty()) {
                     return@runCatching tm.take(80)
                 }
-                val gm = Regex("Project Gutenberg eBook of ([^\\r\\n,]+)", RegexOption.IGNORE_CASE)
-                        .find(head)?.groupValues?.get(1)?.trim()
+                val gm =
+                    Regex("Project Gutenberg eBook of ([^\\r\\n,]+)", RegexOption.IGNORE_CASE).find(
+                        head
+                    )?.groupValues?.get(1)?.trim()
                 if (!gm.isNullOrEmpty()) {
                     return@runCatching gm.take(80)
                 }
@@ -132,7 +175,9 @@ object SafScanner {
                                     out.write(buf, 0, n)
                                 }
                                 val xml = String(out.toByteArray(), Charsets.UTF_8)
-                                val m = Regex("<dc:title[^>]*>([^<]+)</dc:title>", RegexOption.IGNORE_CASE).find(xml)
+                                val m = Regex(
+                                    "<dc:title[^>]*>([^<]+)</dc:title>", RegexOption.IGNORE_CASE
+                                ).find(xml)
                                 val t = m?.groupValues?.get(1)?.trim()
                                 if (!t.isNullOrEmpty()) {
                                     return@runCatching t
@@ -153,7 +198,9 @@ object SafScanner {
         }
         val queriedName = if (uri.scheme == "content") {
             try {
-                ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                ctx.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { c ->
                     if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
                 }
             } catch (e: SecurityException) {
@@ -175,17 +222,12 @@ object SafScanner {
         if (rawExt !in EXTS) {
             return null
         }
-        val ext = if (rawExt == "IMAGES") {
-            if (name.contains("kindle", true) || name.contains("kf8", true)) {
-                "MOBI"
-            } else {
-                "EPUB"
-            }
-        } else {
-            rawExt
-        }
-        val baseTitle = name.substringBeforeLast(".")
-        val looksOpaque = Regex("^(pg)?\\d+([._-](images|kf8|kindle|epub3|epub|noimages|utf8|h))*$", RegexOption.IGNORE_CASE).matches(baseTitle)
+        val ext = normExt(rawExt, name)
+        val baseTitle = cleanTitle(name)
+        val looksOpaque = Regex(
+            "^(pg)?\\d+([._-](images|kf8|kindle|epub3|epub|noimages|utf8|h))*$",
+            RegexOption.IGNORE_CASE
+        ).matches(baseTitle)
         val finalTitle = if (looksOpaque) {
             probeEmbeddedTitle(ctx, uri, ext) ?: baseTitle
         } else {

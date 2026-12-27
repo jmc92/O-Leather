@@ -5,19 +5,19 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.util.zip.ZipInputStream
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.zip.ZipInputStream
 
 internal object DocumentParsers {
     private const val MAX_FILE_BYTES = 32_000_000L
     private const val MAX_ZIP_ENTRY_BYTES = 16_000_000L
 
     private fun hasTraversal(n: String): Boolean =
-            n.replace('\\', '/').split('/').any { it == ".." }
+        n.replace('\\', '/').split('/').any { it == ".." }
 
     private fun readBounded(ins: InputStream, max: Long): ByteArray? {
         val out = ByteArrayOutputStream()
@@ -64,38 +64,47 @@ internal object DocumentParsers {
     }
 
     internal fun decodeText(b: ByteArray): String = when {
-        b.size >= 3 && b[0] == 0xEF.toByte() && b[1] == 0xBB.toByte() && b[2] == 0xBF.toByte() ->
-            String(b, 3, b.size - 3, Charsets.UTF_8)
-        b.size >= 2 && b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte() ->
-            String(b, 2, b.size - 2, Charsets.UTF_16LE)
-        b.size >= 2 && b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte() ->
-            String(b, 2, b.size - 2, Charsets.UTF_16BE)
+        b.size >= 3 && b[0] == 0xEF.toByte() && b[1] == 0xBB.toByte() && b[2] == 0xBF.toByte() -> String(
+            b, 3, b.size - 3, Charsets.UTF_8
+        )
+
+        b.size >= 2 && b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte() -> String(
+            b, 2, b.size - 2, Charsets.UTF_16LE
+        )
+
+        b.size >= 2 && b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte() -> String(
+            b, 2, b.size - 2, Charsets.UTF_16BE
+        )
+
         else -> String(b, Charsets.UTF_8)
     }
 
     private fun tooLarge(fmt: String, mb: Int = 32): LoadedBook {
-        val msg = "This $fmt file exceeds the $mb MB memory safety limit. Split the document before opening."
+        val msg =
+            "This $fmt file exceeds the $mb MB memory safety limit. Split the document before opening."
         return LoadedBook(1, listOf(ReflowPage(1, listOf(ContentBlock.Paragraph(msg)))))
     }
 
     private fun decodeSampled(b: ByteArray, maxDim: Int = 640): Bitmap? = runCatching {
+        val lim = if (BookDiskCache.highRes) 2400 else maxDim
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(b, 0, b.size, o)
         if (o.outWidth <= 0 || o.outHeight <= 0) return@runCatching null
         var s = 1
-        while (o.outWidth / s > maxDim || o.outHeight / s > maxDim) s *= 2
+        while (o.outWidth / s > lim || o.outHeight / s > lim) s *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = s
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig =
+                if (BookDiskCache.highRes) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
         }
         BitmapFactory.decodeByteArray(b, 0, b.size, opts)
     }.getOrNull()
 
     internal fun loadTxt(ctx: Context, uri: Uri): LoadedBook {
         MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use {
-            readBounded(it, MAX_FILE_BYTES) ?: return tooLarge("TXT")
-        } ?: return LoadedBook(1, emptyList())
+        val bytes = ctx.contentResolver.openInputStream(uri)
+            ?.use { readBounded(it, MAX_FILE_BYTES) ?: return tooLarge("TXT") }
+            ?: return LoadedBook(1, emptyList())
         val raw = decodeText(bytes)
         val chapRe = Regex("^(CHAPTER|PART|BOOK|PROLOGUE|EPILOGUE)\\b.*", RegexOption.IGNORE_CASE)
         val pages = mutableListOf<ReflowPage>()
@@ -114,49 +123,60 @@ internal object DocumentParsers {
             chars += t.length
         }
         if (cur.isNotEmpty()) pages.add(ReflowPage(pages.size + 1, cur))
-        return LoadedBook(pages.size.coerceAtLeast(1), pages).also {
-            MultiFormatEngine.textBookCache.put(uri.toString(), it)
-        }
+        return LoadedBook(
+            pages.size.coerceAtLeast(1), pages
+        ).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
     }
 
     internal fun loadFb2(ctx: Context, uri: Uri): LoadedBook {
         MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use {
-            readBounded(it, MAX_FILE_BYTES) ?: return tooLarge("FB2")
-        } ?: return LoadedBook(1, emptyList())
+        val bytes = ctx.contentResolver.openInputStream(uri)
+            ?.use { readBounded(it, 24_000_000L) ?: return tooLarge("FB2", 24) }
+            ?: return LoadedBook(1, emptyList())
         val doc = Jsoup.parse(decodeText(bytes), "", Parser.xmlParser())
-        val bins = doc.select("binary").associate {
-            ("#" + it.attr("id")) to it.text().replace(Regex("\\s+"), "")
+        val binEls = HashMap<String, Element>()
+        for (bin in doc.getElementsByTag("binary")) {
+            val id = bin.attr("id").trim().lowercase()
+            if (id.isNotEmpty()) binEls["#$id"] = bin
         }
         val pages = mutableListOf<ReflowPage>()
         val pm = HashMap<String, Int>()
         val linkMap = HashMap<String, Int>()
+        var imgIdx = 0
         val secs = doc.select("body > section").ifEmpty { doc.select("body") }
         for (sec in secs) {
             val pgNo = pages.size + 1
             sec.attr("id").lowercase().takeIf { it.isNotEmpty() }?.let { pm["#$it"] = pgNo }
             val blocks = mutableListOf<ContentBlock>()
             for (el in sec.select("title,subtitle,p,image")) {
-                if (el.tagName() == "p" && el.parents().any { it.tagName() == "title" || it.tagName() == "subtitle" }) {
-                    continue
-                }
-                el.select("[id], a[name]").forEach { s ->
-                    s.attr("id").ifEmpty { s.attr("name") }.lowercase().takeIf { it.isNotEmpty() }?.let { pm["#$it"] = pgNo }
-                }
-                if (el.tagName() == "image") {
-                    val href = el.attr("l:href").ifEmpty { el.attr("xlink:href") }
-                    bins[href]?.let { b64 ->
-                        runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()?.let { b ->
-                            decodeSampled(b)?.let { bmp -> blocks.add(ContentBlock.Illustration(bmp)) }
-                        }
+                val tag = el.tagName()
+                val pTag = el.parent()?.tagName()
+                if (tag == "p" && (pTag == "title" || pTag == "subtitle")) continue
+                el.attr("id")
+                    .ifEmpty { el.attr("name") }
+                    .lowercase()
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { pm["#$it"] = pgNo }
+                if (tag == "image") {
+                    val href = el.attr("l:href")
+                        .ifEmpty { el.attr("xlink:href").ifEmpty { el.attr("href") } }
+                        .trim()
+                        .lowercase()
+                    binEls.remove(href)?.let { binEl ->
+                        val rawImg =
+                            runCatching { Base64.decode(binEl.text(), Base64.DEFAULT) }.getOrNull()
+                        binEl.empty()
+                        if (rawImg != null) BookDiskCache.spillRawImage(
+                            ctx, uri.toString(), imgIdx++, rawImg
+                        )?.let { blocks.add(it) }
                     }
                 } else {
                     val (t, sp) = RichTextParser.fromElement(el)
                     if (t.isNotEmpty()) {
-                        if (el.tagName().contains("title")) {
-                            blocks.add(ContentBlock.Heading(t))
-                        } else {
-                            val firstP = blocks.none { it is ContentBlock.Paragraph } && t.length >= 24 && t[0].isLetter()
+                        if (tag.contains("title")) blocks.add(ContentBlock.Heading(t))
+                        else {
+                            val firstP =
+                                blocks.none { it is ContentBlock.Paragraph } && t.length >= 24 && t[0].isLetter()
                             blocks.add(ContentBlock.Paragraph(t, spans = sp, dropCap = firstP))
                         }
                     }
@@ -166,14 +186,16 @@ internal object DocumentParsers {
         }
         doc.select("a[l|href], a[xlink|href], a[href]").forEach { a ->
             val t = a.text().trim()
-            val hr = a.attr("l:href").ifEmpty { a.attr("xlink:href").ifEmpty { a.attr("href") } }.lowercase()
+            val hr = a.attr("l:href")
+                .ifEmpty { a.attr("xlink:href").ifEmpty { a.attr("href") } }
+                .lowercase()
             val p = pm[hr]
             if (t.isNotEmpty() && p != null) linkMap[t.lowercase()] = p
         }
         applyLinkMap(pages, linkMap)
-        return LoadedBook(pages.size.coerceAtLeast(1), pages).also {
-            MultiFormatEngine.textBookCache.put(uri.toString(), it)
-        }
+        return LoadedBook(
+            pages.size.coerceAtLeast(1), pages
+        ).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
     }
 
     private fun applyLinkMap(pages: MutableList<ReflowPage>, linkMap: Map<String, Int>) {
@@ -185,10 +207,13 @@ internal object DocumentParsers {
                     is ContentBlock.Paragraph -> {
                         val ck = b.text.trim().trimStart('\u2022').trim().lowercase()
                         val lp = linkMap[ck]
-                        if (lp != null && lp > pg.pageNumber) {
-                            b.copy(linkPage = lp, spans = b.spans + RichSpan(0, b.text.length, underline = true, linkPage = lp))
-                        } else b
+                        if (lp != null && lp > pg.pageNumber) b.copy(
+                            linkPage = lp, spans = b.spans + RichSpan(
+                                0, b.text.length, underline = true, linkPage = lp
+                            )
+                        ) else b
                     }
+
                     else -> b
                 }
             }
@@ -217,13 +242,18 @@ internal object DocumentParsers {
             cur.add(if (isH) ContentBlock.Heading(t) else ContentBlock.Paragraph(t, spans = sp))
             chars += t.length
         }
+        var imgIdx = 0
         files.filterKeys { it.startsWith("Pictures/") }.values.forEach { b ->
-            decodeSampled(b)?.let { bmp -> cur.add(ContentBlock.Illustration(bmp)) }
+            decodeSampled(b)?.let { bmp ->
+                cur.add(
+                    BookDiskCache.spillImage(ctx, uri.toString(), imgIdx++, bmp)
+                )
+            }
         }
         if (cur.isNotEmpty()) pages.add(ReflowPage(pages.size + 1, cur))
-        return LoadedBook(pages.size.coerceAtLeast(1), pages).also {
-            MultiFormatEngine.textBookCache.put(uri.toString(), it)
-        }
+        return LoadedBook(
+            pages.size.coerceAtLeast(1), pages
+        ).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
     }
 
     internal fun loadDocx(ctx: Context, uri: Uri): LoadedBook {
@@ -248,27 +278,30 @@ internal object DocumentParsers {
             cur.add(if (isH) ContentBlock.Heading(t) else ContentBlock.Paragraph(t, spans = sp))
             chars += t.length
         }
+        var imgIdx = 0
         files.filterKeys { it.startsWith("word/media/") }.values.forEach { b ->
-            decodeSampled(b)?.let { bmp -> cur.add(ContentBlock.Illustration(bmp)) }
+            decodeSampled(
+                b
+            )?.let { bmp -> cur.add(BookDiskCache.spillImage(ctx, uri.toString(), imgIdx++, bmp)) }
         }
         if (cur.isNotEmpty()) pages.add(ReflowPage(pages.size + 1, cur))
-        return LoadedBook(pages.size.coerceAtLeast(1), pages).also {
-            MultiFormatEngine.textBookCache.put(uri.toString(), it)
-        }
+        return LoadedBook(
+            pages.size.coerceAtLeast(1), pages
+        ).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
     }
 
     internal fun loadMd(ctx: Context, uri: Uri): LoadedBook {
         MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
-        val raw = ctx.contentResolver.openInputStream(uri)?.use {
-            readBounded(it, MAX_FILE_BYTES) ?: return tooLarge("Markdown")
-        }?.let { decodeText(it) } ?: return LoadedBook(1, emptyList())
+        val raw = ctx.contentResolver.openInputStream(uri)
+            ?.use { readBounded(it, MAX_FILE_BYTES) ?: return tooLarge("Markdown") }
+            ?.let { decodeText(it) } ?: return LoadedBook(1, emptyList())
         val pages = mutableListOf<ReflowPage>()
         val cur = mutableListOf<ContentBlock>()
         var chars = 0
         val slugMap = HashMap<String, Int>()
         val linkMap = HashMap<String, Int>()
         val allMdLinks = mutableListOf<Pair<String, String>>()
-        val mdLinkRe = Regex("\\[([^\\]]+)\\]\\(#([^)]+)\\)")
+        val mdLinkRe = Regex("\\[([^\\]]+)\\]\\(#([^\u0029]+)\\)")
         for (blk in raw.split(Regex("\\r?\\n\\s*\\r?\\n"))) {
             val t = blk.trim()
             if (t.isEmpty()) continue
@@ -281,33 +314,41 @@ internal object DocumentParsers {
             }
             val pgNo = pages.size + 1
             if (isH) {
-                val slug = "#" + rawClean.lowercase().replace(Regex("[^a-z0-9 -]"), "").replace(" ", "-")
+                val slug =
+                    "#" + rawClean.lowercase().replace(Regex("[^a-z0-9 -]"), "").replace(" ", "-")
                 slugMap[slug] = pgNo
             }
-            val foundLinks = mdLinkRe.findAll(rawClean).map {
-                it.groupValues[1].trim() to ("#" + it.groupValues[2].trim().lowercase())
-            }.toList()
+            val foundLinks = mdLinkRe.findAll(rawClean)
+                .map { it.groupValues[1].trim() to ("#" + it.groupValues[2].trim().lowercase()) }
+                .toList()
             allMdLinks.addAll(foundLinks)
             val stripped = mdLinkRe.replace(rawClean) { it.groupValues[1] }
             val (clean, sp) = RichTextParser.fromMarkdown(stripped)
-            cur.add(if (isH) ContentBlock.Heading(clean) else ContentBlock.Paragraph(clean, spans = sp))
+            cur.add(
+                if (isH) ContentBlock.Heading(clean) else ContentBlock.Paragraph(
+                    clean, spans = sp
+                )
+            )
             chars += clean.length
         }
         if (cur.isNotEmpty()) pages.add(ReflowPage(pages.size + 1, cur))
         allMdLinks.forEach { (lt, sl) ->
-            slugMap[sl]?.let { if (lt.length >= 3) linkMap[lt.lowercase()] = it }
+            slugMap[sl]?.let {
+                val cl = RichTextParser.fromMarkdown(lt).first.trim()
+                if (cl.length >= 3) linkMap[cl.lowercase()] = it
+            }
         }
         applyLinkMap(pages, linkMap)
-        return LoadedBook(pages.size.coerceAtLeast(1), pages).also {
-            MultiFormatEngine.textBookCache.put(uri.toString(), it)
-        }
+        return LoadedBook(
+            pages.size.coerceAtLeast(1), pages
+        ).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
     }
 
     internal fun loadHtml(ctx: Context, uri: Uri): LoadedBook {
         MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
-        val raw = ctx.contentResolver.openInputStream(uri)?.use {
-            readBounded(it, MAX_FILE_BYTES) ?: return tooLarge("HTML")
-        }?.let { decodeText(it) } ?: return LoadedBook(1, emptyList())
+        val raw = ctx.contentResolver.openInputStream(uri)
+            ?.use { readBounded(it, MAX_FILE_BYTES) ?: return tooLarge("HTML") }
+            ?.let { decodeText(it) } ?: return LoadedBook(1, emptyList())
         val doc = Jsoup.parse(raw)
         val pages = mutableListOf<ReflowPage>()
         val pm = HashMap<String, Int>()
@@ -324,13 +365,18 @@ internal object DocumentParsers {
                 for (el in up.select("h1,h2,h3,h4,p,div.fn > div")) {
                     val (t, sp) = RichTextParser.fromElement(el)
                     if (t.isEmpty()) continue
-                    blks.add(if (el.tagName().startsWith("h")) ContentBlock.Heading(t) else ContentBlock.Paragraph(t, spans = sp))
+                    blks.add(
+                        if (el.tagName()
+                                .startsWith("h")
+                        ) ContentBlock.Heading(t) else ContentBlock.Paragraph(t, spans = sp)
+                    )
                 }
                 if (blks.isNotEmpty()) pages.add(ReflowPage(pgNo, blks))
             }
         } else {
             val cur = mutableListOf<ContentBlock>()
             var chars = 0
+            var imgIdx = 0
             val sel = "h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,dd,dt,figcaption,hr,img"
             val containers = setOf("blockquote", "li", "dd", "dt", "figcaption")
             for (el in doc.select(sel)) {
@@ -346,8 +392,16 @@ internal object DocumentParsers {
                     val src = el.attr("src")
                     if (src.startsWith("data:image") && src.contains("base64,")) {
                         runCatching {
-                            val b = Base64.decode(src.substringAfter("base64,"), Base64.DEFAULT)
-                            decodeSampled(b)?.let { bmp -> cur.add(ContentBlock.Illustration(bmp)) }
+                            val b = Base64.decode(
+                                src.substringAfter("base64,"), Base64.DEFAULT
+                            )
+                            decodeSampled(b)?.let { bmp ->
+                                cur.add(
+                                    BookDiskCache.spillImage(
+                                        ctx, uri.toString(), imgIdx++, bmp
+                                    )
+                                )
+                            }
                         }
                     }
                     continue
@@ -357,7 +411,7 @@ internal object DocumentParsers {
                     continue
                 }
                 val (rawT, sp) = RichTextParser.fromElement(el)
-                val t = if (tg == "li" && rawT.isNotEmpty()) "\u2022 " + rawT else rawT
+                val t = if (tg == "li" && rawT.isNotEmpty()) "\u2022 $rawT" else rawT
                 if (t.isEmpty()) continue
                 val isH = tg.startsWith("h")
                 val al = RichTextParser.parseAlign(el)
@@ -366,13 +420,18 @@ internal object DocumentParsers {
                     cur.clear()
                     chars = 0
                 }
-                val blk = if (isH) ContentBlock.Heading(t, align = al) else ContentBlock.Paragraph(t, align = al, spans = sp, isQuote = tg == "blockquote")
-                cur.add(blk)
+                cur.add(
+                    if (isH) ContentBlock.Heading(t, align = al) else ContentBlock.Paragraph(
+                        t, align = al, spans = sp, isQuote = tg == "blockquote"
+                    )
+                )
                 chars += t.length
             }
             if (cur.isEmpty()) {
-                val fallback = doc.body()?.text()?.trim().orEmpty()
-                if (fallback.isNotEmpty()) cur.add(ContentBlock.Paragraph(fallback))
+                val fallback = doc.body().text().trim()
+                if (fallback.isNotEmpty()) cur.add(
+                    ContentBlock.Paragraph(fallback)
+                )
             }
             if (cur.isNotEmpty()) pages.add(ReflowPage(pages.size + 1, cur))
         }
@@ -382,8 +441,8 @@ internal object DocumentParsers {
             if (t.isNotEmpty() && p != null) linkMap[t.lowercase()] = p
         }
         applyLinkMap(pages, linkMap)
-        return LoadedBook(pages.size.coerceAtLeast(1), pages).also {
-            MultiFormatEngine.textBookCache.put(uri.toString(), it)
-        }
+        return LoadedBook(
+            pages.size.coerceAtLeast(1), pages
+        ).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
     }
 }

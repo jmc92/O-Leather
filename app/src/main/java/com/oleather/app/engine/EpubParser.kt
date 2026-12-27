@@ -1,29 +1,50 @@
 package com.oleather.app.engine
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+
+
 import android.net.Uri
 import android.util.LruCache
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.parser.Parser
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.URLDecoder
 import java.util.zip.ZipInputStream
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
-import org.jsoup.parser.Parser
 
 internal object EpubParser {
     private val skipTags = setOf("script", "style", "rp", "rt")
     private val blkSet = setOf(
-            "h1", "h2", "h3", "h4", "h5", "h6",
-            "p", "div", "section", "article", "blockquote", "pre",
-            "li", "dd", "dt", "figcaption", "tr", "th", "hr", "img", "image"
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "p",
+        "div",
+        "section",
+        "article",
+        "blockquote",
+        "pre",
+        "li",
+        "dd",
+        "dt",
+        "figcaption",
+        "tr",
+        "th",
+        "hr",
+        "img",
+        "image"
     )
     private val wsRegex = Regex("[\\s\\u00A0]+")
 
     private fun normPath(base: String, rel: String): String {
-        val dec = runCatching { URLDecoder.decode(rel, "UTF-8") }.getOrDefault(rel).substringBefore("#").replace("\\", "/").trim()
+        val dec = runCatching { URLDecoder.decode(rel, "UTF-8") }.getOrDefault(rel)
+            .substringBefore("#")
+            .replace("\\", "/")
+            .trim()
         if (dec.isEmpty()) return ""
         val raw = if (base.isEmpty() || dec.startsWith("/")) dec else "$base/$dec"
         val stk = ArrayDeque<String>()
@@ -44,24 +65,18 @@ internal object EpubParser {
         files[dec]?.let { return it }
         files.entries.firstOrNull { it.key.equals(dec, true) }?.let { return it.value }
         val tl = dec.substringAfterLast("/")
-        return if (tl.isNotEmpty()) files.entries.firstOrNull { it.key.substringAfterLast("/").equals(tl, true) }?.value else null
+        return if (tl.isNotEmpty()) files.entries.firstOrNull {
+            it.key.substringAfterLast("/").equals(tl, true)
+        }?.value else null
     }
 
-    private fun decodeSampled(b: ByteArray, maxDim: Int = 960): Bitmap? =
-            runCatching {
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(b, 0, b.size, o)
-                if (o.outWidth <= 0 || o.outHeight <= 0) return@runCatching null
-                var s = 1
-                while (o.outWidth / s > maxDim || o.outHeight / s > maxDim) s *= 2
-                val opts = BitmapFactory.Options().apply {
-                    inSampleSize = s
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
-                BitmapFactory.decodeByteArray(b, 0, b.size, opts)
-            }.getOrNull()
-
-    internal fun parseEpubSpine(ctx: Context, uriStr: String, files: Map<String, ByteArray>, sp: String, onPg: (List<ContentBlock>, List<String>) -> Unit) {
+    internal fun parseEpubSpine(
+        ctx: Context,
+        uriStr: String,
+        files: Map<String, ByteArray>,
+        sp: String,
+        onPg: (List<ContentBlock>, List<String>) -> Unit
+    ) {
         val raw = findAsset(files, sp) ?: return
         if (raw.size > 12_000_000) return
         val rawStr = DocumentParsers.decodeText(raw)
@@ -104,9 +119,12 @@ internal object EpubParser {
         }
 
         fun hasSubBlk(el: Element): Boolean {
-            for (c in el.children()) {
-                val t = c.tagName().lowercase()
-                if (t in blkSet || hasSubBlk(c)) return true
+            val stk = ArrayDeque<Element>()
+            for (c in el.children()) stk.addLast(c)
+            while (stk.isNotEmpty()) {
+                val curEl = stk.removeLast()
+                if (curEl.tagName().lowercase() in blkSet) return true
+                for (chEl in curEl.children()) stk.addLast(chEl)
             }
             return false
         }
@@ -131,21 +149,25 @@ internal object EpubParser {
         fun walkDom(el: Element, inNav: Boolean, outerHref: String? = null) {
             val tg = el.tagName().lowercase()
             if (tg in skipTags) return
-            val hid = inNav || el.hasAttr("hidden") || el.attr("style").replace(" ", "").contains("display:none", true)
-            val rawId = el.id().ifEmpty { el.attr("xml:id").ifEmpty { if (tg == "a") el.attr("name") else "" } }
+            val hid = inNav || el.hasAttr("hidden") || el.attr("style")
+                .replace(" ", "")
+                .contains("display:none", true)
+            val rawId = el.id()
+                .ifEmpty { el.attr("xml:id").ifEmpty { if (tg == "a") el.attr("name") else "" } }
             if (rawId.isNotEmpty()) addAnc(rawId)
             if (hid) return
             val curHref = if (tg == "a" && el.hasAttr("href")) (resLink(el.attr("href"))
-                    ?: outerHref) else outerHref
+                ?: outerHref) else outerHref
             if (tg == "img" || tg == "image") {
-                val src = el.attr("src").ifEmpty { el.attr("xlink:href").ifEmpty { el.attr("href") } }
+                val src =
+                    el.attr("src").ifEmpty { el.attr("xlink:href").ifEmpty { el.attr("href") } }
                 findAsset(files, normPath(dir, src))?.let { rawImg ->
-                    decodeSampled(rawImg)?.let { bmp ->
-                        if (ch > 2200) flushPg()
-                        val ba = takeAnc()
-                        cur.add(BookDiskCache.spillImage(ctx, uriStr, spImgIdx++, bmp, spTag).copy(anchors = ba))
-                        ch += 600
-                    }
+                    BookDiskCache.spillRawImage(ctx, uriStr, spImgIdx++, rawImg, spTag)
+                        ?.let { ill ->
+                            if (ch > 2200) flushPg()
+                            cur.add(ill.copy(anchors = takeAnc()))
+                            ch += 600
+                        }
                 }
                 return
             }
@@ -177,9 +199,15 @@ internal object EpubParser {
                             val lt = a.text().replace(wsRegex, " ").trim()
                             val nh = resLink(a.attr("href")) ?: continue
                             if (aEls.size == 1 && lt.length >= (rawT.length * 0.6f).toInt()) wt = nh
-                            val idx = if (lt.isNotEmpty()) t.indexOf(lt, fromIdx, ignoreCase = true) else -1
+                            val idx = if (lt.isNotEmpty()) t.indexOf(
+                                lt, fromIdx, ignoreCase = true
+                            ) else -1
                             if (idx >= 0) {
-                                added.add(RichSpan(idx, idx + lt.length, underline = true, linkTarget = nh))
+                                added.add(
+                                    RichSpan(
+                                        idx, idx + lt.length, underline = true, linkTarget = nh
+                                    )
+                                )
                                 fromIdx = idx + lt.length
                             } else if (aEls.size == 1) {
                                 wt = nh
@@ -189,10 +217,21 @@ internal object EpubParser {
                     val ba = takeAnc()
                     val al = RichTextParser.parseAlign(el)
                     val blk = if (isH) {
-                        ContentBlock.Heading(t, align = al, linkTarget = wt
-                                ?: added.firstOrNull()?.linkTarget, anchors = ba)
+                        ContentBlock.Heading(
+                            t,
+                            align = al,
+                            linkTarget = wt ?: added.firstOrNull()?.linkTarget,
+                            anchors = ba
+                        )
                     } else {
-                        ContentBlock.Paragraph(t, align = al, linkTarget = wt, spans = spn + added, isQuote = tg == "blockquote", anchors = ba)
+                        ContentBlock.Paragraph(
+                            t,
+                            align = al,
+                            linkTarget = wt,
+                            spans = spn + added,
+                            isQuote = tg == "blockquote",
+                            anchors = ba
+                        )
                     }
                     cur.add(blk)
                     ch += t.length
@@ -201,7 +240,7 @@ internal object EpubParser {
             }
             for (c in el.children()) walkDom(c, false, curHref)
         }
-        (doc.selectFirst("body") ?: doc).let { walkDom(it, false) }
+        walkDom(doc.selectFirst("body") ?: doc, false)
         flushPg()
     }
 
@@ -241,7 +280,10 @@ internal object EpubParser {
                     while (ent != null) {
                         val rawName = ent.name.replace("\\", "/")
                         val low = rawName.lowercase()
-                        val isTxt = low.endsWith(".xhtml") || low.endsWith(".html") || low.endsWith(".htm") || low.endsWith(".opf") || low.endsWith(".ncx") || low.endsWith(".xml")
+                        val isTxt =
+                            low.endsWith(".xhtml") || low.endsWith(".html") || low.endsWith(".htm") || low.endsWith(
+                                ".opf"
+                            ) || low.endsWith(".ncx") || low.endsWith(".xml")
                         if (!ent.isDirectory && !rawName.split("/").any { it == ".." }) {
                             if (isTxt && textBytes < 32_000_000L) {
                                 readBounded(z, 12_000_000L, 32_000_000L - textBytes)?.let { b ->
@@ -266,31 +308,48 @@ internal object EpubParser {
 
     private fun extractSpinePaths(files: Map<String, ByteArray>): List<String> {
         val rawOpf = findAsset(files, "META-INF/container.xml")?.let {
-            Jsoup.parse(DocumentParsers.decodeText(it), "", Parser.xmlParser()).selectFirst("rootfile")?.attr("full-path")
+            Jsoup.parse(DocumentParsers.decodeText(it), "", Parser.xmlParser())
+                .selectFirst("rootfile")
+                ?.attr("full-path")
         } ?: files.keys.firstOrNull { it.endsWith(".opf", true) }
         val opfPath = rawOpf?.let { normPath("", it) }
         val baseDir = opfPath?.substringBeforeLast("/", "") ?: ""
         val opfBytes = opfPath?.let { findAsset(files, it) }
         var spinePaths = if (opfBytes != null) {
             val opf = Jsoup.parse(DocumentParsers.decodeText(opfBytes), "", Parser.xmlParser())
-            val man = opf.getElementsByTag("item").associate { it.attr("id").lowercase() to normPath(baseDir, it.attr("href")) }
-            opf.getElementsByTag("itemref").filterIndexed { i, it -> i == 0 || !it.attr("linear").equals("no", true) }.mapNotNull { man[it.attr("idref").lowercase()] }.distinct()
+            val man = opf.getElementsByTag("item")
+                .associate { it.attr("id").lowercase() to normPath(baseDir, it.attr("href")) }
+            opf.getElementsByTag("itemref")
+                .filterIndexed { i, it -> i == 0 || !it.attr("linear").equals("no", true) }
+                .mapNotNull { man[it.attr("idref").lowercase()] }
+                .distinct()
         } else emptyList()
         if (spinePaths.isEmpty()) {
-            spinePaths = files.keys.filter { it.endsWith(".xhtml", true) || it.endsWith(".html", true) || it.endsWith(".htm", true) || (it.endsWith(".xml", true) && !it.contains("container.xml", true)) }.sortedBy { MultiFormatEngine.natKey(it) }
+            spinePaths = files.keys.filter {
+                it.endsWith(".xhtml", true) || it.endsWith(
+                    ".html", true
+                ) || it.endsWith(".htm", true) || (it.endsWith(
+                    ".xml", true
+                ) && !it.contains("container.xml", true))
+            }.sortedBy { MultiFormatEngine.natKey(it) }
         }
         return spinePaths
     }
 
-    private fun buildLoadedBook(ctx: Context, uriStr: String, files: Map<String, ByteArray>, spineSubset: List<String>, estTotalPages: Int): LoadedBook {
+    private fun buildLoadedBook(
+        ctx: Context, uriStr: String, files: Map<String, ByteArray>, spineSubset: List<String>
+    ): LoadedBook {
         val pages = mutableListOf<ReflowPage>()
         val pm = HashMap<String, Int>()
         for (sp in spineSubset) {
             val st = pages.size + 1
             var any = false
             val spKey = uriStr + "|" + sp
-            val parsedList = spineParseCache.get(spKey)
-                    ?: buildList { parseEpubSpine(ctx, uriStr, files, sp) { blks, ids -> add(blks to ids) } }.also { if (it.isNotEmpty()) spineParseCache.put(spKey, it) }
+            val parsedList = spineParseCache.get(spKey) ?: buildList {
+                parseEpubSpine(
+                    ctx, uriStr, files, sp
+                ) { blks, ids -> add(blks to ids) }
+            }.also { if (it.isNotEmpty()) spineParseCache.put(spKey, it) }
             for ((blks, ids) in parsedList) {
                 any = true
                 val pgNo = pages.size + 1
@@ -321,12 +380,15 @@ internal object EpubParser {
             pages[i] = pg.copy(blocks = pg.blocks.map { b ->
                 when (b) {
                     is ContentBlock.Heading -> b.copy(linkPage = b.linkTarget?.let(::resolveHref))
-                    is ContentBlock.Paragraph -> b.copy(linkPage = b.linkTarget?.let(::resolveHref), spans = b.spans.map { sp -> sp.copy(linkPage = sp.linkTarget?.let(::resolveHref)) })
+                    is ContentBlock.Paragraph -> b.copy(
+                        linkPage = b.linkTarget?.let(::resolveHref),
+                        spans = b.spans.map { sp -> sp.copy(linkPage = sp.linkTarget?.let(::resolveHref)) })
+
                     else -> b
                 }
             })
         }
-        return LoadedBook(maxOf(pages.size, estTotalPages, 1), pages)
+        return LoadedBook(pages.size.coerceAtLeast(1), pages)
     }
 
     internal fun loadEpubToc(ctx: Context, uri: Uri): List<TocItem> {
@@ -334,13 +396,18 @@ internal object EpubParser {
         return runCatching {
             val files = readZip(ctx, uri)
             val rawOpf = findAsset(files, "META-INF/container.xml")?.let {
-                Jsoup.parse(DocumentParsers.decodeText(it), "", Parser.xmlParser()).selectFirst("rootfile")?.attr("full-path")
+                Jsoup.parse(DocumentParsers.decodeText(it), "", Parser.xmlParser())
+                    .selectFirst("rootfile")
+                    ?.attr("full-path")
             } ?: files.keys.firstOrNull { it.endsWith(".opf", true) }
             ?: return@runCatching emptyList()
             val opfPath = normPath("", rawOpf)
             val baseDir = opfPath.substringBeforeLast("/", "")
-            val opf = Jsoup.parse(DocumentParsers.decodeText(findAsset(files, opfPath)
-                    ?: return@runCatching emptyList()), "", Parser.xmlParser())
+            val opf = Jsoup.parse(
+                DocumentParsers.decodeText(
+                    findAsset(files, opfPath) ?: return@runCatching emptyList()
+                ), "", Parser.xmlParser()
+            )
             val lb = MultiFormatEngine.textBookCache.get(uri.toString()) ?: loadEpub(ctx, uri)
             val pm = HashMap<String, Int>()
             for (pg in lb.pages) {
@@ -356,7 +423,9 @@ internal object EpubParser {
             fun resolveToc(relDir: String, href: String): Pair<Int, String?> {
                 val dec = runCatching { URLDecoder.decode(href, "UTF-8") }.getOrDefault(href)
                 val fr = dec.substringAfter("#", "").trim().lowercase()
-                val cl = if (dec.startsWith("#")) "" else normPath(relDir, dec.substringBefore("#")).lowercase()
+                val cl = if (dec.startsWith("#")) "" else normPath(
+                    relDir, dec.substringBefore("#")
+                ).lowercase()
                 val tl = cl.substringAfterLast("/")
                 val anc = when {
                     cl.isNotEmpty() && fr.isNotEmpty() -> "$cl#$fr"
@@ -380,10 +449,13 @@ internal object EpubParser {
             }
 
             fun mergeInBookToc(base: List<TocItem>): List<TocItem> {
-                val tocEntry = base.firstOrNull { it.title.trim().lowercase() in setOf("contents", "table of contents") }
-                        ?: return base
-                val tocPath = tocEntry.anchor?.substringBefore("#")?.takeIf { it.isNotEmpty() }
-                        ?: return base
+                val tocEntry = base.firstOrNull {
+                    it.title.trim().lowercase() in setOf(
+                        "contents", "table of contents"
+                    )
+                } ?: return base
+                val tocPath =
+                    tocEntry.anchor?.substringBefore("#")?.takeIf { it.isNotEmpty() } ?: return base
                 val nb = findAsset(files, tocPath) ?: return base
                 val doc = Jsoup.parse(DocumentParsers.decodeText(nb))
                 val tocDir = tocPath.substringBeforeLast("/", "")
@@ -418,12 +490,17 @@ internal object EpubParser {
                 return if (extra.isEmpty()) base else (base + extra).sortedBy { it.page }
             }
 
-            val navHref = opf.getElementsByTag("item").firstOrNull { it.attr("properties").split(" ").contains("nav") }?.attr("href")?.let { normPath(baseDir, it) }
+            val navHref = opf.getElementsByTag("item")
+                .firstOrNull { it.attr("properties").split(" ").contains("nav") }
+                ?.attr("href")
+                ?.let { normPath(baseDir, it) }
             if (navHref != null) {
                 findAsset(files, navHref)?.let { nb ->
                     val navDoc = Jsoup.parse(DocumentParsers.decodeText(nb))
-                    val tocNav = navDoc.select("nav").firstOrNull { it.attr("epub:type").contains("toc", true) || it.attr("role").contains("doc-toc", true) }
-                            ?: navDoc.selectFirst("nav")
+                    val tocNav = navDoc.select("nav").firstOrNull {
+                        it.attr("epub:type").contains("toc", true) || it.attr("role")
+                            .contains("doc-toc", true)
+                    } ?: navDoc.selectFirst("nav")
                     val navDir = navHref.substringBeforeLast("/", "")
                     val items = tocNav?.select("a[href]")?.mapNotNull { a ->
                         val t = a.text().trim()
@@ -433,14 +510,20 @@ internal object EpubParser {
                     if (items.isNotEmpty()) return@runCatching mergeInBookToc(items)
                 }
             }
-            val ncxHref = opf.getElementsByTag("item").firstOrNull { it.attr("media-type").contains("ncx", true) }?.attr("href")?.let { normPath(baseDir, it) }
+            val ncxHref = opf.getElementsByTag("item")
+                .firstOrNull { it.attr("media-type").contains("ncx", true) }
+                ?.attr("href")
+                ?.let { normPath(baseDir, it) }
             if (ncxHref != null) {
                 findAsset(files, ncxHref)?.let { xb ->
                     val ncx = Jsoup.parse(DocumentParsers.decodeText(xb), "", Parser.xmlParser())
                     val ncxDir = ncxHref.substringBeforeLast("/", "")
                     val items = ncx.getElementsByTag("navPoint").mapNotNull { np ->
                         val t = np.getElementsByTag("text").firstOrNull()?.text()?.trim().orEmpty()
-                        val (p, anc) = resolveToc(ncxDir, np.getElementsByTag("content").firstOrNull()?.attr("src").orEmpty())
+                        val (p, anc) = resolveToc(
+                            ncxDir,
+                            np.getElementsByTag("content").firstOrNull()?.attr("src").orEmpty()
+                        )
                         if (t.isNotEmpty() && p > 0) TocItem(t, p, anc) else null
                     }
                     if (items.isNotEmpty()) return@runCatching mergeInBookToc(items)
@@ -462,13 +545,16 @@ internal object EpubParser {
                 if (n == 2 && !(b[0] == 0x50.toByte() && b[1] == 0x4B.toByte())) isZip = false
             }
         }
-        if (!isZip) return ExtraFormatParsers.loadMobiOrAzw3(ctx, uri).also { MultiFormatEngine.textBookCache.put(uri.toString(), it) }
+        if (!isZip) return ExtraFormatParsers.loadMobiOrAzw3(ctx, uri).also {
+            if (it.pages.isNotEmpty()) MultiFormatEngine.textBookCache.put(
+                uri.toString(), it
+            )
+        }
         MultiFormatEngine.textBookCache.get(uri.toString())?.let { return it }
         val files = readZip(ctx, uri)
         val spinePaths = extractSpinePaths(files)
-        return buildLoadedBook(ctx, uri.toString(), files, spinePaths, 1).also {
+        return buildLoadedBook(ctx, uri.toString(), files, spinePaths).also {
             MultiFormatEngine.textBookCache.put(uri.toString(), it)
-            zipCache.remove(uri.toString())
         }
     }
 }
