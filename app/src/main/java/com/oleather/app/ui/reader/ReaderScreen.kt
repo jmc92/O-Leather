@@ -709,6 +709,7 @@ fun ReaderScreen(book: BookEntity, db: AppDatabase, onBack: () -> Unit) {
                 if (fmt == "PDF") {
                     if (prefs.beforeReflow) {
                         PdfReflowEngine.prefetchNative(ctx, u, targetPg + 1, hdW)
+                        PdfReflowEngine.prefetchNative(ctx, u, targetPg + 2, hdW)
                         PdfReflowEngine.prefetchNative(ctx, u, targetPg - 1, hdW)
                     } else if (prefs.advancedReflow) {
                         AdvancedPdfReflowEngine.prefetch(ctx, u, targetPg + 1)
@@ -835,7 +836,7 @@ fun ReaderScreen(book: BookEntity, db: AppDatabase, onBack: () -> Unit) {
         } else null) ?: (if (isPagedFmt) null else activeBook?.pages?.lastOrNull())
     var lastCurPage by remember(book.uri) { mutableStateOf<ReflowPage?>(null) }
     if (rawCurPage != null) lastCurPage = rawCurPage
-    val curPage = rawCurPage ?: lastCurPage
+    val curPage = rawCurPage ?: (if (isPagedFmt) null else lastCurPage)
     val (bg, textInk, sharpFilter) = rememberReaderVisualFilters(prefs, pageZoom)
     val fullW =
         (fmt == "PDF" && prefs.beforeReflow && !prefs.advancedReflow) || (prefs.beforeReflow && curPage?.isScannedFallback == true)
